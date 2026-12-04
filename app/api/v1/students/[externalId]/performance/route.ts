@@ -1,17 +1,16 @@
 import { authorized, body, fail, json, num, str, unauthorized } from "@/lib/api";
-import { db } from "@/lib/db";
+import { Performance, nextId } from "@/lib/db";
 import { getStudentByExternal } from "@/lib/students";
 
 const KINDS = ["course", "assessment", "project", "attendance", "peer", "internship"];
 
 export async function POST(req: Request, { params }: { params: Promise<{ externalId: string }> }) {
   if (!authorized(req)) return unauthorized();
-  const st = getStudentByExternal((await params).externalId);
+  const st = await getStudentByExternal((await params).externalId);
   if (!st) return fail("Student not found; sync the profile first with PUT /api/v1/students/{id}", 404);
   const b = await body(req);
   if (!b) return fail("Invalid JSON body");
   const records = Array.isArray(b.records) ? b.records.slice(0, 100) : [b];
-  const ins = db().prepare("INSERT INTO performance (student_id,kind,title,score,note) VALUES (?,?,?,?,?)");
   const parsed: [string, string, number, string | null][] = [];
   for (const r of records) {
     const x = (r ?? {}) as Record<string, unknown>;
@@ -23,8 +22,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ externa
     parsed.push([kind, title, score, str(x.note, 500)]);
   }
   // Re-syncing the same kind+title replaces the earlier record instead of duplicating it.
-  const del = db().prepare("DELETE FROM performance WHERE student_id = ? AND kind = ? AND title = ?");
-  for (const [k, t, s, n] of parsed) { del.run(st.id, k, t); ins.run(st.id, k, t, s, n); }
-  const updated = getStudentByExternal(st.externalId)!;
+  for (const [kind, title, score, note] of parsed) {
+    const id = await nextId("performance");
+    await Performance.updateOne({ student_id: st.id, kind, title }, {
+      $set: { score, note, created_at: new Date().toISOString() }, $setOnInsert: { id },
+    }, { upsert: true });
+  }
+  const updated = await getStudentByExternal(st.externalId);
+  if (!updated) throw new Error("Student disappeared after performance sync");
   return json({ data: { added: parsed.length, rating: updated.rating, averageScore: updated.avgScore } }, 201);
 }

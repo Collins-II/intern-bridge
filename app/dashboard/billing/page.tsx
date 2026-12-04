@@ -1,5 +1,5 @@
 import { requireCompany } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { Payment } from "@/lib/db";
 import { PAID_PLANS } from "@/lib/plans";
 import { cancelSubscription, subscribe } from "@/app/actions";
 import { Alert } from "@/components/ui";
@@ -9,8 +9,7 @@ export const metadata = { title: "Subscription" };
 export default async function Billing({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const c = await requireCompany();
   const sp = await searchParams;
-  const invoices = db().prepare("SELECT id, plan, amount, created_at FROM payments WHERE company_id = ? ORDER BY id DESC LIMIT 10")
-    .all(c.id) as { id: number; plan: string; amount: number; created_at: string }[];
+  const invoices = await Payment.find({ company_id: c.id }).sort({ id: -1 }).limit(10).lean();
   return (
     <div className="space-y-8">
       <div><h1 className="h1">Subscription</h1>

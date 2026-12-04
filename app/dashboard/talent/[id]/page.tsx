@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCompany } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { Shortlist } from "@/lib/db";
 import { consumeView, viewsUsed } from "@/lib/access";
 import { getPerformance, getStudent, initials, maskName } from "@/lib/students";
 import { toggleShortlist } from "@/app/actions";
@@ -11,12 +11,13 @@ export const metadata = { title: "Student profile" };
 
 export default async function StudentProfile({ params }: { params: Promise<{ id: string }> }) {
   const c = await requireCompany();
-  const s = getStudent(Number((await params).id));
+  const s = await getStudent(Number((await params).id));
   if (!s) notFound();
 
-  const granted = consumeView(c.id, s.id, c.plan);
-  const perf = granted && c.plan.performance ? getPerformance(s.id) : [];
-  const saved = !!db().prepare("SELECT 1 FROM shortlist WHERE company_id=? AND student_id=?").get(c.id, s.id);
+  const granted = await consumeView(c.id, s.id, c.plan);
+  const perf = granted && c.plan.performance ? await getPerformance(s.id) : [];
+  const saved = !!(await Shortlist.exists({ company_id: c.id, student_id: s.id }));
+  const used = granted ? await viewsUsed(c.id) : 0;
   const reason = c.plan.id === "none"
     ? "Subscribe to a plan to view full academic profiles."
     : `You have used all ${c.plan.views} profile views for this month. Upgrade to view more.`;
@@ -78,7 +79,7 @@ export default async function StudentProfile({ params }: { params: Promise<{ id:
                 </ul>
               )}
           </div>
-          <p className="text-xs text-muted">Views this month: {viewsUsed(c.id)} / {c.plan.views === -1 ? "unlimited" : c.plan.views}</p>
+          <p className="text-xs text-muted">Views this month: {used} / {c.plan.views === -1 ? "unlimited" : c.plan.views}</p>
         </>
       )}
     </div>

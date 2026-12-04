@@ -1,8 +1,8 @@
 import Link from "next/link";
 
 export const IMG = {
-  hero: "https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=2000&q=85",
-  team: "https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&w=1600&q=85",
+  hero: "https://images.pexels.com/photos/30688593/pexels-photo-30688593.jpeg?auto=compress&cs=tinysrgb&w=2000",
+  team: "https://images.pexels.com/photos/30688909/pexels-photo-30688909.jpeg?auto=compress&cs=tinysrgb&w=1600",
   campus: "https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=1600&q=85",
 };
 

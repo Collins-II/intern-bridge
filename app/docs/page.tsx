@@ -18,12 +18,12 @@ export default function Docs() {
       <div className="flex items-center justify-between"><Logo /><Link href="/login" className="btn-ghost">Sign in</Link></div>
       <div>
         <h1 className="h1">Campus app API</h1>
-        <p className="mt-2 text-muted">Partner apps (e.g. Unizanav) authenticate server-side with <code className="bg-soft px-1.5 py-0.5">Authorization: Bearer &lt;CAMPUS_API_KEY&gt;</code>. Never expose the key in browser code.</p>
+        <p className="mt-2 text-muted">Partner apps (e.g. unzanav) authenticate server-side with <code className="bg-soft px-1.5 py-0.5">Authorization: Bearer &lt;CAMPUS_API_KEY&gt;</code>. Never expose the key in browser code.</p>
       </div>
       <div className="card divide-y divide-line p-0">
         {endpoints.map(([m, p, d]) => (
           <div key={m + p} className="p-4">
-            <p className="font-mono text-sm"><span className="mr-2 badge-brand">{m}</span>{p}</p>
+            <p className="break-all font-mono text-sm"><span className="mr-2 badge-brand">{m}</span>{p}</p>
             <p className="mt-1 text-sm text-muted">{d}</p>
           </div>
         ))}

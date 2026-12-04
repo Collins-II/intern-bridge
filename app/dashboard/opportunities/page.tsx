@@ -9,7 +9,7 @@ const tone = { open: "badge-ok", draft: "badge-warn", closed: "badge" } as Recor
 
 export default async function Opportunities() {
   const c = await requireCompany();
-  const list = listForCompany(c.id);
+  const list = await listForCompany(c.id);
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">

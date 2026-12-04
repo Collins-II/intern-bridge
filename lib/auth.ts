@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
-import { db } from "./db";
+import { CompanyModel, LoginAttempt, Session, User, connectDB } from "./db";
 import { effectivePlan, type Plan } from "./plans";
 
 const COOKIE = "ir_session";
@@ -40,9 +40,8 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 export async function createSession(userId: number) {
   const token = randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + TTL_MS);
-  db().prepare("DELETE FROM sessions WHERE expires_at < ?").run(new Date().toISOString());
-  db().prepare("INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,?)")
-    .run(sha(token), userId, expires.toISOString());
+  await connectDB();
+  await Session.create({ token_hash: sha(token), user_id: userId, expires_at: expires });
   (await cookies()).set(COOKIE, token, {
     httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production",
     path: "/", expires,
@@ -52,24 +51,30 @@ export async function createSession(userId: number) {
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
-  if (token) db().prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha(token));
+  if (token) {
+    await connectDB();
+    await Session.deleteOne({ token_hash: sha(token) });
+  }
   jar.delete(COOKIE);
 }
 
 export async function getCompany(): Promise<Company | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
-  const r = db().prepare(
-    `SELECT c.*, u.email FROM sessions s JOIN users u ON u.id = s.user_id
-     JOIN companies c ON c.user_id = u.id WHERE s.token_hash = ? AND s.expires_at > ?`,
-  ).get(sha(token), new Date().toISOString()) as Record<string, string | number | null> | undefined;
-  if (!r) return null;
+  await connectDB();
+  const session = await Session.findOne({ token_hash: sha(token), expires_at: { $gt: new Date() } }).lean();
+  if (!session) return null;
+  const [r, user] = await Promise.all([
+    CompanyModel.findOne({ user_id: session.user_id }).lean(),
+    User.findOne({ id: session.user_id }).lean(),
+  ]);
+  if (!r || !user) return null;
   return {
-    id: r.id as number, userId: r.user_id as number, email: r.email as string, name: r.name as string,
-    industry: r.industry as string, website: r.website as string | null, size: r.size as string | null,
-    country: r.country as string | null, description: r.description as string | null,
-    planId: r.plan as string, renewsAt: r.plan_renews_at as string | null,
-    plan: effectivePlan(r.plan as string, r.plan_renews_at as string | null),
+    id: r.id, userId: r.user_id, email: user.email, name: r.name ?? "",
+    industry: r.industry ?? "", website: r.website ?? null, size: r.size ?? null,
+    country: r.country ?? null, description: r.description ?? null,
+    planId: r.plan, renewsAt: r.plan_renews_at ?? null,
+    plan: effectivePlan(r.plan, r.plan_renews_at ?? null),
   };
 }
 
@@ -79,16 +84,20 @@ export async function requireCompany(): Promise<Company> {
   return c;
 }
 
-const attempts = new Map<string, { n: number; until: number }>();
-
-export function loginAllowed(key: string): boolean {
-  const a = attempts.get(key);
-  return !a || a.until < Date.now() || a.n < 5;
+export async function loginAllowed(key: string): Promise<boolean> {
+  await connectDB();
+  const now = new Date();
+  const attempt = await LoginAttempt.findOneAndUpdate(
+    { _id: sha(key) },
+    [{ $set: {
+      count: { $cond: [{ $gt: ["$expires_at", now] }, { $add: ["$count", 1] }, 1] },
+      expires_at: { $cond: [{ $gt: ["$expires_at", now] }, "$expires_at", new Date(now.getTime() + 15 * 60 * 1000)] },
+    } }],
+    { upsert: true, new: true, updatePipeline: true },
+  ).lean();
+  return !!attempt && (attempt.count ?? 0) <= 5;
 }
 
-export function recordLogin(key: string, ok: boolean) {
-  if (ok) return void attempts.delete(key);
-  const a = attempts.get(key);
-  const n = a && a.until > Date.now() ? a.n + 1 : 1;
-  attempts.set(key, { n, until: Date.now() + 15 * 60 * 1000 });
+export async function recordLogin(key: string, ok: boolean) {
+  if (ok) await LoginAttempt.deleteOne({ _id: sha(key) });
 }

@@ -41,6 +41,24 @@ body {
 
 .shell { width: min(100% - 48px, 1280px); margin-inline: auto; }
 @media (min-width: 1024px) { .shell { width: min(100% - 104px, 1280px); } }
+@media (max-width: 374px) { .shell { width: calc(100% - 32px); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-image { animation: hero-drift 20s ease-in-out infinite alternate; }
+  .hero-content { animation: hero-enter 700ms ease-out both; }
+  @keyframes hero-drift {
+    from { transform: scale(1); }
+    to { transform: scale(1.08); }
+  }
+  @keyframes hero-enter {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
 
 @layer components {
   .serif { @apply font-serif font-normal tracking-[-0.045em]; }

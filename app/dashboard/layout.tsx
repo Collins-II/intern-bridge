@@ -8,9 +8,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const c = await requireCompany();
   return (
     <div className="flex flex-1 flex-col md:flex-row">
-      <aside className="flex shrink-0 flex-col gap-6 bg-[#282f27] p-4 md:sticky md:top-0 md:h-screen md:w-64 md:p-6">
-        <Logo light />
-        <nav className="flex gap-1 overflow-x-auto md:flex-col" aria-label="Main">
+      <aside className="flex min-w-0 shrink-0 flex-col gap-6 bg-[#282f27] p-4 md:sticky md:top-0 md:h-screen md:w-64 md:p-6">
+        <div className="flex items-center justify-between gap-3">
+          <Logo light />
+          <form action={logout} className="md:hidden"><button className="text-xs font-bold text-[#c9cfc0] hover:text-brand">Sign out</button></form>
+        </div>
+        <nav className="flex max-w-full gap-1 overflow-x-auto md:flex-col" aria-label="Main">
           <NavLink href="/dashboard" exact>Overview</NavLink>
           <NavLink href="/dashboard/talent">Talent search</NavLink>
           <NavLink href="/dashboard/shortlist">Shortlist</NavLink>

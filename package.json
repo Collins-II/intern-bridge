@@ -6,9 +6,12 @@
     "dev": "next dev -p 4000",
     "build": "next build",
     "start": "next start -p 4000",
-    "lint": "eslint"
+    "lint": "eslint",
+    "migrate:sqlite": "node scripts/migrate-sqlite.mjs",
+    "test:migration": "node --test tests/migration.test.mjs"
   },
   "dependencies": {
+    "mongoose": "^9.13.2",
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

@@ -1,17 +1,15 @@
 "use server";
 
+import mongoose from "mongoose";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { db } from "@/lib/db";
-import {
-  createSession, destroySession, hashPassword, loginAllowed, recordLogin, requireCompany, verifyPassword,
-} from "@/lib/auth";
-import { PLANS, type PlanId } from "@/lib/plans";
-import { APP_STATUSES, MODES, TYPES, countOpen, getForCompany } from "@/lib/opportunities";
 import { headers } from "next/headers";
+import { Application, CompanyModel, OpportunityModel, Payment, Shortlist, StudentModel, User, connectDB, isDuplicateKey, nextId } from "@/lib/db";
+import { createSession, destroySession, hashPassword, loginAllowed, recordLogin, requireCompany, verifyPassword } from "@/lib/auth";
+import { effectivePlan, PLANS, type PlanId } from "@/lib/plans";
+import { APP_STATUSES, MODES, TYPES } from "@/lib/opportunities";
 
 export interface FormState { error?: string; ok?: string }
-
 const text = (fd: FormData, k: string, max: number) => String(fd.get(k) ?? "").trim().slice(0, max);
 
 export async function register(_: FormState, fd: FormData): Promise<FormState> {
@@ -23,12 +21,25 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
   if (password.length < 10 || password.length > 128) return { error: "Password must be 10–128 characters." };
   if (password !== String(fd.get("confirm") ?? "")) return { error: "Passwords do not match." };
   if (website && !/^https?:\/\/.+\..+/.test(website)) return { error: "Website must start with http:// or https://" };
-  const d = db();
-  if (d.prepare("SELECT 1 FROM users WHERE email = ?").get(email)) return { error: "An account with this email already exists." };
-  const u = d.prepare("INSERT INTO users (email,password_hash) VALUES (?,?)").run(email, hashPassword(password));
-  d.prepare("INSERT INTO companies (user_id,name,industry,website,size,country,description) VALUES (?,?,?,?,?,?,?)")
-    .run(Number(u.lastInsertRowid), name, industry, website || null, text(fd, "size", 30) || null, text(fd, "country", 60) || null, null);
-  await createSession(Number(u.lastInsertRowid));
+  await connectDB();
+  const session = await mongoose.startSession();
+  let userId: number;
+  try {
+    userId = await session.withTransaction(async () => {
+      const uid = await nextId("users", session);
+      const companyId = await nextId("companies", session);
+      await User.create([{ id: uid, email, password_hash: hashPassword(password) }], { session });
+      await CompanyModel.create([{ id: companyId, user_id: uid, name, industry, website: website || null,
+        size: text(fd, "size", 30) || null, country: text(fd, "country", 60) || null, description: null }], { session });
+      return uid;
+    });
+  } catch (error) {
+    if (isDuplicateKey(error) && await User.exists({ email })) return { error: "An account with this email already exists." };
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+  await createSession(userId);
   redirect("/dashboard/billing?welcome=1");
 }
 
@@ -36,20 +47,15 @@ export async function login(_: FormState, fd: FormData): Promise<FormState> {
   const email = text(fd, "email", 200).toLowerCase(), password = String(fd.get("password") ?? "");
   const ip = (await headers()).get("x-forwarded-for")?.split(",")[0] ?? "local";
   const key = `${ip}|${email}`;
-  if (!loginAllowed(key)) return { error: "Too many attempts. Try again in 15 minutes." };
-  const u = db().prepare("SELECT id, password_hash FROM users WHERE email = ?").get(email) as { id: number; password_hash: string } | undefined;
-  // Always hash-compare so response time does not reveal whether the account exists.
+  if (!await loginAllowed(key)) return { error: "Too many attempts. Try again in 15 minutes." };
+  const u = await User.findOne({ email }).lean();
   const ok = verifyPassword(password, u?.password_hash ?? "00:00") && !!u;
-  recordLogin(key, ok);
-  if (!ok) return { error: "Invalid email or password." };
-  await createSession(u!.id);
+  await recordLogin(key, ok);
+  if (!ok || !u) return { error: "Invalid email or password." };
+  await createSession(u.id);
   redirect("/dashboard");
 }
-
-export async function logout() {
-  await destroySession();
-  redirect("/");
-}
+export async function logout() { await destroySession(); redirect("/"); }
 
 export async function saveOpportunity(_: FormState, fd: FormData): Promise<FormState> {
   const c = await requireCompany();
@@ -61,79 +67,97 @@ export async function saveOpportunity(_: FormState, fd: FormData): Promise<FormS
   if (!(TYPES as readonly string[]).includes(type) || !(MODES as readonly string[]).includes(mode)) return { error: "Invalid type or work mode." };
   if (!["open", "draft", "closed"].includes(status)) return { error: "Invalid status." };
   if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return { error: "Invalid deadline." };
-  const existing = id ? getForCompany(c.id, id) : null;
-  if (id && !existing) return { error: "Opportunity not found." };
-  if (status === "open" && existing?.status !== "open") {
-    if (c.plan.id === "none") return { error: "An active subscription is required to publish opportunities." };
-    if (c.plan.opportunities !== -1 && countOpen(c.id) >= c.plan.opportunities)
-      return { error: `Your ${c.plan.name} plan allows ${c.plan.opportunities} open opportunities. Close one or upgrade.` };
-  }
-  const skills = JSON.stringify(text(fd, "skills", 400).split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20));
-  const args = [title, description, text(fd, "location", 120) || null, mode, type, text(fd, "stipend", 60) || null, skills, deadline || null, status];
-  if (existing) {
-    db().prepare("UPDATE opportunities SET title=?,description=?,location=?,work_mode=?,type=?,stipend=?,skills=?,deadline=?,status=? WHERE id=? AND company_id=?")
-      .run(...args, id, c.id);
-  } else {
-    db().prepare("INSERT INTO opportunities (title,description,location,work_mode,type,stipend,skills,deadline,status,company_id) VALUES (?,?,?,?,?,?,?,?,?,?)")
-      .run(...args, c.id);
-  }
+  const skills = text(fd, "skills", 400).split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20);
+  const fields = { title, description, location: text(fd, "location", 120) || null, work_mode: mode, type,
+    stipend: text(fd, "stipend", 60) || null, skills, deadline: deadline || null, status };
+  const session = await mongoose.startSession();
+  let error: string | undefined;
+  try {
+    error = await session.withTransaction(async () => {
+      const company = await CompanyModel.findOneAndUpdate({ id: c.id }, { $inc: { revision: 1 } }, { session, new: true }).lean();
+      if (!company) throw new Error("Company not found");
+      const plan = effectivePlan(company.plan, company.plan_renews_at ?? null);
+      const existing = id ? await OpportunityModel.findOne({ id, company_id: c.id }).session(session).lean() : null;
+      if (id && !existing) return "Opportunity not found.";
+      if (status === "open" && existing?.status !== "open") {
+        if (plan.id === "none") return "An active subscription is required to publish opportunities.";
+        const count = await OpportunityModel.countDocuments({ company_id: c.id, status: "open" }).session(session);
+        if (plan.opportunities !== -1 && count >= plan.opportunities)
+          return `Your ${plan.name} plan allows ${plan.opportunities} open opportunities. Close one or upgrade.`;
+      }
+      if (existing) await OpportunityModel.updateOne({ id, company_id: c.id }, { $set: fields }, { session });
+      else await OpportunityModel.create([{ id: await nextId("opportunities", session), company_id: c.id, ...fields }], { session });
+      return undefined;
+    });
+  } finally { await session.endSession(); }
+  if (error) return { error };
   revalidatePath("/dashboard", "layout");
   redirect("/dashboard/opportunities");
 }
-
 export async function deleteOpportunity(fd: FormData) {
   const c = await requireCompany();
-  db().prepare("DELETE FROM opportunities WHERE id = ? AND company_id = ?").run(Number(fd.get("id")), c.id);
+  const id = Number(fd.get("id"));
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await CompanyModel.updateOne({ id: c.id }, { $inc: { revision: 1 } }, { session });
+      const deleted = await OpportunityModel.deleteOne({ id, company_id: c.id }, { session });
+      if (deleted.deletedCount) await Application.deleteMany({ opportunity_id: id }, { session });
+    });
+  } finally { await session.endSession(); }
   revalidatePath("/dashboard", "layout");
   redirect("/dashboard/opportunities");
 }
-
 export async function setApplicationStatus(fd: FormData) {
   const c = await requireCompany();
   const status = text(fd, "status", 20);
-  if (!(APP_STATUSES as readonly string[]).includes(status)) return;
-  db().prepare(
-    `UPDATE applications SET status = ? WHERE id = ? AND opportunity_id IN (SELECT id FROM opportunities WHERE company_id = ?)`,
-  ).run(status, Number(fd.get("id")), c.id);
+  if (!(APP_STATUSES as readonly string[]).includes(status)) throw new Error("Invalid application status");
+  const ids = await OpportunityModel.find({ company_id: c.id }).distinct("id");
+  await Application.updateOne({ id: Number(fd.get("id")), opportunity_id: { $in: ids } }, { $set: { status } });
   revalidatePath("/dashboard", "layout");
 }
-
 export async function toggleShortlist(fd: FormData) {
   const c = await requireCompany();
   const sid = Number(fd.get("studentId"));
-  if (!db().prepare("SELECT 1 FROM students WHERE id = ?").get(sid)) return;
-  const r = db().prepare("DELETE FROM shortlist WHERE company_id = ? AND student_id = ?").run(c.id, sid);
-  if (!r.changes) db().prepare("INSERT INTO shortlist (company_id,student_id) VALUES (?,?)").run(c.id, sid);
+  if (!await StudentModel.exists({ id: sid })) throw new Error("Student not found");
+  const removed = await Shortlist.deleteOne({ company_id: c.id, student_id: sid });
+  if (!removed.deletedCount) await Shortlist.updateOne({ company_id: c.id, student_id: sid }, { $setOnInsert: { created_at: new Date().toISOString() } }, { upsert: true });
   revalidatePath("/dashboard", "layout");
 }
-
 export async function subscribe(fd: FormData) {
   const c = await requireCompany();
   const plan = text(fd, "plan", 20) as PlanId;
-  if (!["starter", "growth", "enterprise"].includes(plan)) return;
-  // Sandbox checkout: no card data is collected or stored. Replace with a payment provider (e.g. Stripe) for production.
+  if (!["starter", "growth", "enterprise"].includes(plan)) throw new Error("Invalid plan");
   const renews = new Date(Date.now() + 30 * 86400_000).toISOString().replace("T", " ").slice(0, 19);
-  db().prepare("UPDATE companies SET plan = ?, plan_renews_at = ? WHERE id = ?").run(plan, renews, c.id);
-  db().prepare("INSERT INTO payments (company_id,plan,amount) VALUES (?,?,?)").run(c.id, plan, PLANS[plan].price);
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await CompanyModel.updateOne({ id: c.id }, { $set: { plan, plan_renews_at: renews }, $inc: { revision: 1 } }, { session });
+      await Payment.create([{ id: await nextId("payments", session), company_id: c.id, plan, amount: PLANS[plan].price }], { session });
+    });
+  } finally { await session.endSession(); }
   revalidatePath("/dashboard", "layout");
   redirect("/dashboard/billing?subscribed=1");
 }
-
 export async function cancelSubscription() {
   const c = await requireCompany();
-  db().prepare("UPDATE companies SET plan = 'none', plan_renews_at = NULL WHERE id = ?").run(c.id);
-  db().prepare("UPDATE opportunities SET status = 'draft' WHERE company_id = ? AND status = 'open'").run(c.id);
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await CompanyModel.updateOne({ id: c.id }, { $set: { plan: "none", plan_renews_at: null }, $inc: { revision: 1 } }, { session });
+      await OpportunityModel.updateMany({ company_id: c.id, status: "open" }, { $set: { status: "draft" } }, { session });
+    });
+  } finally { await session.endSession(); }
   revalidatePath("/dashboard", "layout");
   redirect("/dashboard/billing");
 }
-
 export async function updateProfile(_: FormState, fd: FormData): Promise<FormState> {
   const c = await requireCompany();
   const name = text(fd, "name", 120), industry = text(fd, "industry", 80), website = text(fd, "website", 200);
   if (!name || !industry) return { error: "Company name and industry are required." };
   if (website && !/^https?:\/\/.+\..+/.test(website)) return { error: "Website must start with http:// or https://" };
-  db().prepare("UPDATE companies SET name=?,industry=?,website=?,size=?,country=?,description=? WHERE id=?")
-    .run(name, industry, website || null, text(fd, "size", 30) || null, text(fd, "country", 60) || null, text(fd, "description", 1000) || null, c.id);
+  await CompanyModel.updateOne({ id: c.id }, { $set: { name, industry, website: website || null,
+    size: text(fd, "size", 30) || null, country: text(fd, "country", 60) || null, description: text(fd, "description", 1000) || null } });
   revalidatePath("/dashboard", "layout");
   return { ok: "Profile saved." };
 }

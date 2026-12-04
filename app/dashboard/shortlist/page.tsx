@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireCompany } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { Shortlist as ShortlistModel } from "@/lib/db";
 import { getStudent, initials, maskName } from "@/lib/students";
 import { Avatar, Empty, Rating } from "@/components/ui";
 
@@ -8,8 +8,8 @@ export const metadata = { title: "Shortlist" };
 
 export default async function Shortlist() {
   const c = await requireCompany();
-  const ids = db().prepare("SELECT student_id id FROM shortlist WHERE company_id = ? ORDER BY created_at DESC").all(c.id) as { id: number }[];
-  const students = ids.map((r) => getStudent(r.id)).filter((s) => !!s);
+  const ids = await ShortlistModel.find({ company_id: c.id }).sort({ created_at: -1 }).lean();
+  const students = (await Promise.all(ids.map((r) => getStudent(r.student_id ?? 0)))).filter((s) => !!s);
   return (
     <div className="space-y-6">
       <div><h1 className="h1">Shortlist</h1><p className="text-sm text-muted">Candidates you are tracking.</p></div>

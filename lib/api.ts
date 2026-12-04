@@ -1,15 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-import { db } from "./db";
+import { StudentModel, connectDB, isDuplicateKey, nextId } from "./db";
 
-const digest = (s: string) => createHash("sha256").update(s).digest();
-
-export function authorized(req: Request): boolean {
-  const key = process.env.CAMPUS_API_KEY;
-  if (!key) return false;
-  const h = req.headers.get("authorization");
-  const given = h?.startsWith("Bearer ") ? h.slice(7) : req.headers.get("x-api-key");
-  return !!given && timingSafeEqual(digest(given), digest(key));
-}
+export { authorized } from "./campus-auth";
 
 export const json = (data: unknown, status = 200) => Response.json(data, { status });
 export const fail = (message: string, status = 400) => Response.json({ error: message }, { status });
@@ -54,16 +45,22 @@ export function parseStudent(b: Record<string, unknown>): StudentInput | string 
   };
 }
 
-export function upsertStudent(externalId: string, s: StudentInput): number {
-  const d = db();
-  d.prepare(
-    `INSERT INTO students (external_id,name,email,university,major,gpa,graduation_year,level,skills,bio)
-     VALUES (?,?,?,?,?,?,?,?,?,?)
-     ON CONFLICT(external_id) DO UPDATE SET name=excluded.name,email=excluded.email,university=excluded.university,
-     major=excluded.major,gpa=excluded.gpa,graduation_year=excluded.graduation_year,level=excluded.level,
-     skills=excluded.skills,bio=excluded.bio,updated_at=datetime('now')`,
-  ).run(externalId, s.name, s.email, s.university, s.major, s.gpa, s.graduationYear, s.level, JSON.stringify(s.skills), s.bio);
-  return (d.prepare("SELECT id FROM students WHERE external_id = ?").get(externalId) as { id: number }).id;
+export async function upsertStudent(externalId: string, s: StudentInput): Promise<number> {
+  await connectDB();
+  const fields = { name: s.name, email: s.email, university: s.university, major: s.major, gpa: s.gpa,
+    graduation_year: s.graduationYear, level: s.level, skills: s.skills, bio: s.bio, updated_at: new Date().toISOString() };
+  const existing = await StudentModel.findOneAndUpdate({ external_id: externalId }, { $set: fields }, { new: true }).lean();
+  if (existing) return existing.id;
+  const id = await nextId("students");
+  try {
+    await StudentModel.create({ id, external_id: externalId, ...fields });
+    return id;
+  } catch (error) {
+    if (!isDuplicateKey(error)) throw error;
+    const updated = await StudentModel.findOneAndUpdate({ external_id: externalId }, { $set: fields }, { new: true }).lean();
+    if (!updated) throw error;
+    return updated.id;
+  }
 }
 
 export const validExternalId = (id: string) => /^[\w.-]{1,100}$/.test(id);

@@ -1,19 +1,20 @@
 import Link from "next/link";
-import { db } from "@/lib/db";
+import { Application, OpportunityModel } from "@/lib/db";
+import { getStudent } from "@/lib/students";
 import { computeRating } from "@/lib/students";
 import { APP_STATUSES } from "@/lib/opportunities";
 import { setApplicationStatus } from "@/app/actions";
 import { Empty, Rating } from "./ui";
 
-interface Row { id: number; status: string; created_at: string; sid: number; name: string; university: string | null; gpa: number | null; avg: number | null; title: string; cover_note: string | null }
-
-export function ApplicantsTable({ companyId, opportunityId }: { companyId: number; opportunityId?: number }) {
-  const rows = db().prepare(
-    `SELECT a.id, a.status, a.created_at, a.cover_note, s.id sid, s.name, s.university, s.gpa, o.title,
-       (SELECT AVG(score) FROM performance p WHERE p.student_id = s.id) avg
-     FROM applications a JOIN students s ON s.id = a.student_id JOIN opportunities o ON o.id = a.opportunity_id
-     WHERE o.company_id = ? ${opportunityId ? "AND o.id = ?" : ""} ORDER BY a.id DESC`,
-  ).all(...(opportunityId ? [companyId, opportunityId] : [companyId])) as unknown as Row[];
+export async function ApplicantsTable({ companyId, opportunityId }: { companyId: number; opportunityId?: number }) {
+  const opportunities = await OpportunityModel.find({ company_id: companyId, ...(opportunityId ? { id: opportunityId } : {}) }).lean();
+  const applications = await Application.find({ opportunity_id: { $in: opportunities.map((o) => o.id) } }).sort({ id: -1 }).lean();
+  const rows = (await Promise.all(applications.map(async (a) => {
+    const s = await getStudent(a.student_id ?? 0);
+    const o = opportunities.find((item) => item.id === a.opportunity_id);
+    return s && o ? { id: a.id, status: a.status, sid: s.id, name: s.name, university: s.university,
+      gpa: s.gpa, avg: s.avgScore, title: o.title, cover_note: a.cover_note } : null;
+  }))).filter((r) => r !== null);
   if (!rows.length) return <Empty title="No applications yet">Students apply through connected campus apps.</Empty>;
   return (
     <div className="card overflow-x-auto p-0">

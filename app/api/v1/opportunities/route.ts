@@ -6,7 +6,7 @@ export async function GET(req: Request) {
   const p = new URL(req.url).searchParams;
   const page = Math.max(1, Number(p.get("page")) || 1);
   const limit = Math.min(50, Math.max(1, Number(p.get("limit")) || 20));
-  const { items, total } = listPublic({
+  const { items, total } = await listPublic({
     q: p.get("q")?.slice(0, 100) || undefined, type: p.get("type") || undefined, mode: p.get("workMode") || undefined, page, limit,
   });
   return json({

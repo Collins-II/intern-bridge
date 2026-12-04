@@ -17,7 +17,7 @@ export default async function Talent({ searchParams }: { searchParams: Promise<S
     year: Number(first(sp.year)) || undefined, sort: (["rating", "gpa", "recent"].includes(first(sp.sort)) ? first(sp.sort) : "rating") as "rating" | "gpa" | "recent",
     page: Math.max(1, Number(first(sp.page)) || 1),
   };
-  const { items, total } = searchStudents(f);
+  const [{ items, total }, schools] = await Promise.all([searchStudents(f), universities()]);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const anon = c.plan.id === "none";
   const qs = (p: number) => {
@@ -41,7 +41,7 @@ export default async function Talent({ searchParams }: { searchParams: Promise<S
       <form className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <input name="q" defaultValue={f.q} placeholder="Name, skill or major" className="input lg:col-span-2" aria-label="Search" />
         <select name="university" defaultValue={f.university} className="input" aria-label="University">
-          <option value="">All universities</option>{universities().map((u) => <option key={u}>{u}</option>)}
+          <option value="">All universities</option>{schools.map((u) => <option key={u}>{u}</option>)}
         </select>
         <input name="major" defaultValue={f.major} placeholder="Major" className="input" aria-label="Major" />
         <input name="minGpa" type="number" step="0.1" min="0" max="4" defaultValue={f.minGpa} placeholder="Min GPA (0-4)" className="input" aria-label="Minimum GPA" />

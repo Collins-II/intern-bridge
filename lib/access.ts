@@ -1,22 +1,34 @@
-import { db } from "./db";
-import type { Plan } from "./plans";
+import mongoose from "mongoose";
+import { CompanyModel, ProfileView, connectDB } from "./db";
+import { effectivePlan, type Plan } from "./plans";
 
 const month = () => new Date().toISOString().slice(0, 7);
-
-export function viewsUsed(companyId: number): number {
-  return (db().prepare("SELECT COUNT(*) c FROM profile_views WHERE company_id = ? AND month = ?").get(companyId, month()) as { c: number }).c;
+export async function viewsUsed(companyId: number): Promise<number> {
+  await connectDB();
+  return ProfileView.countDocuments({ company_id: companyId, month: month() });
 }
-
-/** Grants full-profile access for this month, counting each student once per month against the plan quota. */
-export function consumeView(companyId: number, studentId: number, plan: Plan): boolean {
+export async function consumeView(companyId: number, studentId: number, plan: Plan): Promise<boolean> {
   if (plan.id === "none") return false;
+  await connectDB();
   const m = month();
-  if (db().prepare("SELECT 1 FROM profile_views WHERE company_id=? AND student_id=? AND month=?").get(companyId, studentId, m)) return true;
-  if (plan.views !== -1 && viewsUsed(companyId) >= plan.views) return false;
-  db().prepare("INSERT INTO profile_views (company_id,student_id,month) VALUES (?,?,?)").run(companyId, studentId, m);
-  return true;
+  const session = await mongoose.startSession();
+  try {
+    return await session.withTransaction(async () => {
+      const company = await CompanyModel.findOneAndUpdate({ id: companyId }, { $inc: { revision: 1 } }, { session, new: true }).lean();
+      if (!company) throw new Error("Company not found");
+      const currentPlan = effectivePlan(company.plan, company.plan_renews_at ?? null);
+      if (currentPlan.id === "none") return false;
+      if (await ProfileView.exists({ company_id: companyId, student_id: studentId, month: m }).session(session)) return true;
+      const count = await ProfileView.countDocuments({ company_id: companyId, month: m }).session(session);
+      if (currentPlan.views !== -1 && count >= currentPlan.views) return false;
+      await ProfileView.create([{ company_id: companyId, student_id: studentId, month: m }], { session });
+      return true;
+    });
+  } finally {
+    await session.endSession();
+  }
 }
-
-export function hasViewed(companyId: number, studentId: number): boolean {
-  return !!db().prepare("SELECT 1 FROM profile_views WHERE company_id=? AND student_id=? AND month=?").get(companyId, studentId, month());
+export async function hasViewed(companyId: number, studentId: number): Promise<boolean> {
+  await connectDB();
+  return !!(await ProfileView.exists({ company_id: companyId, student_id: studentId, month: month() }));
 }

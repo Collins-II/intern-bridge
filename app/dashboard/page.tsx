@@ -1,25 +1,26 @@
 import Link from "next/link";
 import { requireCompany } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { Application, OpportunityModel, Shortlist, StudentModel } from "@/lib/db";
+import { getStudent } from "@/lib/students";
 import { viewsUsed } from "@/lib/access";
 import { Empty } from "@/components/ui";
 
 export const metadata = { title: "Overview" };
 
-const one = (sql: string, ...a: number[]) => (db().prepare(sql).get(...a) as { c: number }).c;
-
 export default async function Overview() {
   const c = await requireCompany();
-  const open = one("SELECT COUNT(*) c FROM opportunities WHERE company_id=? AND status='open'", c.id);
-  const apps = one("SELECT COUNT(*) c FROM applications a JOIN opportunities o ON o.id=a.opportunity_id WHERE o.company_id=?", c.id);
-  const short = one("SELECT COUNT(*) c FROM shortlist WHERE company_id=?", c.id);
-  const students = one("SELECT COUNT(*) c FROM students");
-  const used = viewsUsed(c.id);
-  const recent = db().prepare(
-    `SELECT a.id, a.status, a.created_at, s.name, s.id sid, o.title FROM applications a
-     JOIN students s ON s.id=a.student_id JOIN opportunities o ON o.id=a.opportunity_id
-     WHERE o.company_id=? ORDER BY a.id DESC LIMIT 6`,
-  ).all(c.id) as { id: number; status: string; created_at: string; name: string; sid: number; title: string }[];
+  const opportunities = await OpportunityModel.find({ company_id: c.id }).lean();
+  const filter = { opportunity_id: { $in: opportunities.map((o) => o.id) } };
+  const [apps, short, students, used, applications] = await Promise.all([
+    Application.countDocuments(filter), Shortlist.countDocuments({ company_id: c.id }),
+    StudentModel.countDocuments(), viewsUsed(c.id), Application.find(filter).sort({ id: -1 }).limit(6).lean(),
+  ]);
+  const open = opportunities.filter((o) => o.status === "open").length;
+  const recent = (await Promise.all(applications.map(async (a) => {
+    const s = await getStudent(a.student_id ?? 0);
+    const o = opportunities.find((item) => item.id === a.opportunity_id);
+    return s && o ? { id: a.id, status: a.status, name: s.name, sid: s.id, title: o.title } : null;
+  }))).filter((a) => a !== null);
   const stats = [
     ["Open opportunities", open], ["Applications", apps], ["Shortlisted", short], ["Students in network", students],
   ];

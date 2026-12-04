@@ -10,7 +10,7 @@ export const metadata = { title: "Edit opportunity" };
 
 export default async function EditOpportunity({ params }: { params: Promise<{ id: string }> }) {
   const c = await requireCompany();
-  const o = getForCompany(c.id, Number((await params).id));
+  const o = await getForCompany(c.id, Number((await params).id));
   if (!o) notFound();
   return (
     <div className="max-w-4xl space-y-8">
