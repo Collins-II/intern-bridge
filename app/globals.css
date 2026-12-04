@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #252923;
+  --muted: #777a70;
+  --paper: #f8f8f3;
+  --line: #e4e6dc;
+  --sage: #2c342c;
+  --sage-soft: #eeefe8;
+  --orange: #e46c43;
+  --orange-dark: #c85a34;
+  --peach: #e8bc9e;
+}
+
+@theme inline {
+  --color-background: var(--paper);
+  --color-foreground: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-paper: var(--paper);
+  --color-card: #fdfdfa;
+  --color-brand: var(--orange);
+  --color-brand-dark: var(--orange-dark);
+  --color-accent: #5e6855;
+  --color-sage: var(--sage);
+  --color-soft: var(--sage-soft);
+  --color-peach: var(--peach);
+  --font-serif: Georgia, "Times New Roman", serif;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+
+.shell { width: min(100% - 48px, 1280px); margin-inline: auto; }
+@media (min-width: 1024px) { .shell { width: min(100% - 104px, 1280px); } }
+
+@layer components {
+  .serif { @apply font-serif font-normal tracking-[-0.045em]; }
+  .eyebrow { @apply flex items-center gap-2.5 text-[10px] font-extrabold uppercase tracking-[0.16em]; }
+  .dot { @apply inline-block size-[7px] rounded-full bg-brand; }
+  .topline { @apply text-[10px] font-bold uppercase tracking-[0.11em] text-[#878b7f]; }
+
+  .card { @apply border border-line bg-card p-6; }
+  .btn { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-6 bg-sage px-5 text-xs font-bold text-white transition duration-200 hover:-translate-y-0.5 hover:bg-brand disabled:opacity-50 disabled:hover:translate-y-0; }
+  .btn-light { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-6 bg-paper px-5 text-xs font-bold text-sage transition duration-200 hover:-translate-y-0.5 hover:bg-peach; }
+  .btn-ghost { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-3 border border-sage/25 bg-transparent px-5 text-xs font-bold text-foreground transition duration-200 hover:border-sage hover:bg-sage hover:text-white; }
+  .btn-danger { @apply inline-flex min-h-11 cursor-pointer items-center justify-center border border-brand/40 px-5 text-xs font-bold text-brand-dark transition hover:bg-brand hover:text-white; }
+  .link-arrow { @apply inline-flex cursor-pointer items-center gap-5 border-b border-sage pb-1.5 text-xs font-bold; }
+
+  .input { @apply w-full border border-line bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-[#a6a99f] focus:border-sage; }
+  .label { @apply mb-1.5 block text-[10px] font-extrabold uppercase tracking-[0.12em] text-muted; }
+
+  .badge { @apply inline-flex items-center bg-soft px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#4e594d]; }
+  .badge-brand { @apply inline-flex items-center bg-[#f6e4d9] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.08em] text-brand-dark; }
+  .badge-ok { @apply inline-flex items-center bg-[#dfe8d6] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#3d5535]; }
+  .badge-warn { @apply inline-flex items-center bg-[#f3e6c9] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#7a5a14]; }
+  .badge-bad { @apply inline-flex items-center bg-[#f3d9d2] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#8a3320]; }
+
+  .h1 { @apply font-serif text-4xl font-normal tracking-[-0.045em]; }
+  .notice { @apply border border-peach bg-[#fbf1e9] p-6; }
+}
