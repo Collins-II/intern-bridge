@@ -49,7 +49,8 @@ export async function login(_: FormState, fd: FormData): Promise<FormState> {
   const key = `${ip}|${email}`;
   if (!await loginAllowed(key)) return { error: "Too many attempts. Try again in 15 minutes." };
   const u = await User.findOne({ email }).lean();
-  const ok = verifyPassword(password, u?.password_hash ?? "00:00") && !!u;
+  const company = u ? await CompanyModel.findOne({ user_id: u.id }).lean() : null;
+  const ok = verifyPassword(password, u?.password_hash ?? "00:00") && !!u && !!company && !company.suspended;
   await recordLogin(key, ok);
   if (!ok || !u) return { error: "Invalid email or password." };
   await createSession(u.id);
@@ -75,7 +76,7 @@ export async function saveOpportunity(_: FormState, fd: FormData): Promise<FormS
   try {
     error = await session.withTransaction(async () => {
       const company = await CompanyModel.findOneAndUpdate({ id: c.id }, { $inc: { revision: 1 } }, { session, new: true }).lean();
-      if (!company) throw new Error("Company not found");
+      if (!company || company.suspended) throw new Error("Company not found or suspended");
       const plan = effectivePlan(company.plan, company.plan_renews_at ?? null);
       const existing = id ? await OpportunityModel.findOne({ id, company_id: c.id }).session(session).lean() : null;
       if (id && !existing) return "Opportunity not found.";
@@ -100,7 +101,8 @@ export async function deleteOpportunity(fd: FormData) {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      await CompanyModel.updateOne({ id: c.id }, { $inc: { revision: 1 } }, { session });
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true } }, { $inc: { revision: 1 } }, { session });
+      if (!company.matchedCount) throw new Error("Company not found or suspended");
       const deleted = await OpportunityModel.deleteOne({ id, company_id: c.id }, { session });
       if (deleted.deletedCount) await Application.deleteMany({ opportunity_id: id }, { session });
     });
@@ -132,7 +134,8 @@ export async function subscribe(fd: FormData) {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      await CompanyModel.updateOne({ id: c.id }, { $set: { plan, plan_renews_at: renews }, $inc: { revision: 1 } }, { session });
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true } }, { $set: { plan, plan_renews_at: renews }, $inc: { revision: 1 } }, { session });
+      if (!company.matchedCount) throw new Error("Company not found or suspended");
       await Payment.create([{ id: await nextId("payments", session), company_id: c.id, plan, amount: PLANS[plan].price }], { session });
     });
   } finally { await session.endSession(); }
@@ -144,7 +147,8 @@ export async function cancelSubscription() {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      await CompanyModel.updateOne({ id: c.id }, { $set: { plan: "none", plan_renews_at: null }, $inc: { revision: 1 } }, { session });
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true } }, { $set: { plan: "none", plan_renews_at: null }, $inc: { revision: 1 } }, { session });
+      if (!company.matchedCount) throw new Error("Company not found or suspended");
       await OpportunityModel.updateMany({ company_id: c.id, status: "open" }, { $set: { status: "draft" } }, { session });
     });
   } finally { await session.endSession(); }

@@ -26,6 +26,12 @@ migration process, not Windows settings; `dns.lookup` still uses system DNS.
 Public resolvers receive the queried hostnames and may be blocked by the
 network or unable to resolve private hosts.
 
+The separate Admin Central portal can suspend company accounts. Suspended
+companies cannot sign in or access their dashboard, and their opportunities
+are not public. Suspension revokes existing sessions and moves open
+opportunities to draft; restoring access does not republish them. Deploy the
+portal and this version of InternBridge together to enforce these rules.
+
 ## Migrate existing SQLite data
 
 Back up `.data/app.db` and its WAL files first, stop all app instances and

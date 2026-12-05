@@ -15,7 +15,7 @@ export async function consumeView(companyId: number, studentId: number, plan: Pl
   try {
     return await session.withTransaction(async () => {
       const company = await CompanyModel.findOneAndUpdate({ id: companyId }, { $inc: { revision: 1 } }, { session, new: true }).lean();
-      if (!company) throw new Error("Company not found");
+      if (!company || company.suspended) throw new Error("Company not found or suspended");
       const currentPlan = effectivePlan(company.plan, company.plan_renews_at ?? null);
       if (currentPlan.id === "none") return false;
       if (await ProfileView.exists({ company_id: companyId, student_id: studentId, month: m }).session(session)) return true;

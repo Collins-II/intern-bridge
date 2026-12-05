@@ -68,7 +68,7 @@ export async function getCompany(): Promise<Company | null> {
     CompanyModel.findOne({ user_id: session.user_id }).lean(),
     User.findOne({ id: session.user_id }).lean(),
   ]);
-  if (!r || !user) return null;
+  if (!r || !user || r.suspended) return null;
   return {
     id: r.id, userId: r.user_id, email: user.email, name: r.name ?? "",
     industry: r.industry ?? "", website: r.website ?? null, size: r.size ?? null,
