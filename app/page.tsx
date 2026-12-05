@@ -94,7 +94,7 @@ export default function Home() {
             <div key={p.id} className="group flex flex-col">
               <div className={`relative flex h-44 flex-col justify-between p-5 ${p.id === "growth" ? "bg-sage text-brand" : "bg-[#eeeee9]"}`}>
                 <span className="w-fit bg-[#f9f9f4] px-2.5 py-1.5 text-[8px] font-extrabold tracking-[0.1em] text-ink">{p.id === "growth" ? "MOST POPULAR" : p.name.toUpperCase()}</span>
-                <p className="font-serif text-5xl tracking-[-0.05em]">${p.price}<span className="font-sans text-xs tracking-normal opacity-70"> / month</span></p>
+                <p className="font-serif text-5xl tracking-[-0.05em]">ZMW{p.price}<span className="font-sans text-xs tracking-normal opacity-70"> / month</span></p>
               </div>
               <div className="flex flex-1 flex-col border border-t-0 border-line p-5">
                 <ul className="flex-1 space-y-2.5 text-[13px]">

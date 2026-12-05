@@ -14,15 +14,15 @@ export interface Plan {
 export const PLANS: Record<PlanId, Plan> = {
   none: { id: "none", name: "No plan", price: 0, views: 0, opportunities: 0, performance: false, contact: false, features: [] },
   starter: {
-    id: "starter", name: "Starter", price: 49, views: 25, opportunities: 3, performance: false, contact: false,
+    id: "starter", name: "Starter", price: 240, views: 25, opportunities: 3, performance: false, contact: false,
     features: ["25 full profile views / month", "3 open opportunities", "GPA, skills & ratings", "Applicant management"],
   },
   growth: {
-    id: "growth", name: "Growth", price: 149, views: 150, opportunities: 15, performance: true, contact: true,
+    id: "growth", name: "Growth", price: 549, views: 150, opportunities: 15, performance: true, contact: true,
     features: ["150 full profile views / month", "15 open opportunities", "Detailed performance history", "Student contact details", "Shortlists"],
   },
   enterprise: {
-    id: "enterprise", name: "Enterprise", price: 399, views: -1, opportunities: -1, performance: true, contact: true,
+    id: "enterprise", name: "Enterprise", price: 1649, views: -1, opportunities: -1, performance: true, contact: true,
     features: ["Unlimited profile views", "Unlimited opportunities", "Detailed performance history", "Student contact details", "Priority support"],
   },
 };
