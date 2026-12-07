@@ -23,7 +23,7 @@ export async function POST(req: Request) {
       const company = await CompanyModel.findOneAndUpdate({ id: opp.companyId }, { $inc: { revision: 1 } }, { new: true, session }).lean();
       const current = await OpportunityModel.findOne({ id: opp.id, company_id: opp.companyId, status: "open",
         $or: [{ deadline: null }, { deadline: { $gte: new Date().toISOString().slice(0, 10) } }] }).session(session).lean();
-      if (!company || company.suspended || !current || !isActive(company.plan, company.plan_renews_at ?? null)) return null;
+      if (!company || company.suspended || company.verification_status !== "approved" || !current || !isActive(company.plan, company.plan_renews_at ?? null)) return null;
       const applicationId = await nextId("applications", session);
       await Application.create([{ id: applicationId, opportunity_id: opp.id, student_id: sid, cover_note: str(b.coverNote, 2000) }], { session });
       return applicationId;

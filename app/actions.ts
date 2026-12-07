@@ -5,9 +5,11 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { Application, CompanyModel, OpportunityModel, Payment, Shortlist, StudentModel, User, connectDB, isDuplicateKey, nextId } from "@/lib/db";
-import { createSession, destroySession, hashPassword, loginAllowed, recordLogin, requireCompany, verifyPassword } from "@/lib/auth";
+import { createSession, destroySession, hashPassword, loginAllowed, recordLogin, requireAccount, requireCompany, verifyPassword } from "@/lib/auth";
 import { effectivePlan, PLANS, type PlanId } from "@/lib/plans";
 import { APP_STATUSES, MODES, TYPES } from "@/lib/opportunities";
+import { tpinNumber } from "@/lib/verification";
+import { countryName } from "@/lib/countries";
 
 export interface FormState { error?: string; ok?: string }
 const text = (fd: FormData, k: string, max: number) => String(fd.get(k) ?? "").trim().slice(0, max);
@@ -16,7 +18,10 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
   const name = text(fd, "name", 120), industry = text(fd, "industry", 80);
   const email = text(fd, "email", 200).toLowerCase(), password = String(fd.get("password") ?? "");
   const website = text(fd, "website", 200);
+  const tpin = tpinNumber(fd), country = countryName(fd.get("country"));
   if (!name || !industry) return { error: "Company name and industry are required." };
+  if (!country) return { error: "Select the country where your company is registered." };
+  if (!tpin) return { error: "Enter a valid 10-digit TPIN." };
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "Enter a valid work email." };
   if (password.length < 10 || password.length > 128) return { error: "Password must be 10–128 characters." };
   if (password !== String(fd.get("confirm") ?? "")) return { error: "Passwords do not match." };
@@ -30,7 +35,8 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
       const companyId = await nextId("companies", session);
       await User.create([{ id: uid, email, password_hash: hashPassword(password) }], { session });
       await CompanyModel.create([{ id: companyId, user_id: uid, name, industry, website: website || null,
-        size: text(fd, "size", 30) || null, country: text(fd, "country", 60) || null, description: null }], { session });
+        size: text(fd, "size", 30) || null,         country, description: null,
+                tpin, verification_status: "pending", verification_revision: 1 }], { session });
       return uid;
     });
   } catch (error) {
@@ -40,7 +46,19 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
     await session.endSession();
   }
   await createSession(userId);
-  redirect("/dashboard/billing?welcome=1");
+  redirect("/dashboard/settings");
+}
+
+export async function submitVerification(_: FormState, fd: FormData): Promise<FormState> {
+  const c = await requireAccount();
+  const tpin = tpinNumber(fd);
+  if (!tpin) return { error: "Enter a valid 10-digit TPIN." };
+  const result = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: { $ne: "approved" } }, {
+    $set: { tpin, verification_status: "pending" }, $inc: { verification_revision: 1, revision: 1 },
+  });
+  if (!result.matchedCount) return { error: "Unable to submit verification. Refresh the page and try again." };
+  revalidatePath("/dashboard", "layout");
+  return { ok: "Registration details submitted for review." };
 }
 
 export async function login(_: FormState, fd: FormData): Promise<FormState> {
@@ -76,7 +94,7 @@ export async function saveOpportunity(_: FormState, fd: FormData): Promise<FormS
   try {
     error = await session.withTransaction(async () => {
       const company = await CompanyModel.findOneAndUpdate({ id: c.id }, { $inc: { revision: 1 } }, { session, new: true }).lean();
-      if (!company || company.suspended) throw new Error("Company not found or suspended");
+      if (!company || company.suspended || company.verification_status !== "approved") throw new Error("Company not found, suspended or not verified");
       const plan = effectivePlan(company.plan, company.plan_renews_at ?? null);
       const existing = id ? await OpportunityModel.findOne({ id, company_id: c.id }).session(session).lean() : null;
       if (id && !existing) return "Opportunity not found.";
@@ -101,8 +119,8 @@ export async function deleteOpportunity(fd: FormData) {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true } }, { $inc: { revision: 1 } }, { session });
-      if (!company.matchedCount) throw new Error("Company not found or suspended");
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $inc: { revision: 1 } }, { session });
+      if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
       const deleted = await OpportunityModel.deleteOne({ id, company_id: c.id }, { session });
       if (deleted.deletedCount) await Application.deleteMany({ opportunity_id: id }, { session });
     });
@@ -114,16 +132,30 @@ export async function setApplicationStatus(fd: FormData) {
   const c = await requireCompany();
   const status = text(fd, "status", 20);
   if (!(APP_STATUSES as readonly string[]).includes(status)) throw new Error("Invalid application status");
-  const ids = await OpportunityModel.find({ company_id: c.id }).distinct("id");
-  await Application.updateOne({ id: Number(fd.get("id")), opportunity_id: { $in: ids } }, { $set: { status } });
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $inc: { revision: 1 } }, { session });
+      if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
+      const ids = await OpportunityModel.find({ company_id: c.id }).distinct("id").session(session);
+      await Application.updateOne({ id: Number(fd.get("id")), opportunity_id: { $in: ids } }, { $set: { status } }, { session });
+    });
+  } finally { await session.endSession(); }
   revalidatePath("/dashboard", "layout");
 }
 export async function toggleShortlist(fd: FormData) {
   const c = await requireCompany();
   const sid = Number(fd.get("studentId"));
-  if (!await StudentModel.exists({ id: sid })) throw new Error("Student not found");
-  const removed = await Shortlist.deleteOne({ company_id: c.id, student_id: sid });
-  if (!removed.deletedCount) await Shortlist.updateOne({ company_id: c.id, student_id: sid }, { $setOnInsert: { created_at: new Date().toISOString() } }, { upsert: true });
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $inc: { revision: 1 } }, { session });
+      if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
+      if (!await StudentModel.exists({ id: sid }).session(session)) throw new Error("Student not found");
+      const removed = await Shortlist.deleteOne({ company_id: c.id, student_id: sid }, { session });
+      if (!removed.deletedCount) await Shortlist.updateOne({ company_id: c.id, student_id: sid }, { $setOnInsert: { created_at: new Date().toISOString() } }, { upsert: true, session });
+    });
+  } finally { await session.endSession(); }
   revalidatePath("/dashboard", "layout");
 }
 export async function subscribe(fd: FormData) {
@@ -134,8 +166,8 @@ export async function subscribe(fd: FormData) {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true } }, { $set: { plan, plan_renews_at: renews }, $inc: { revision: 1 } }, { session });
-      if (!company.matchedCount) throw new Error("Company not found or suspended");
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $set: { plan, plan_renews_at: renews }, $inc: { revision: 1 } }, { session });
+      if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
       await Payment.create([{ id: await nextId("payments", session), company_id: c.id, plan, amount: PLANS[plan].price }], { session });
     });
   } finally { await session.endSession(); }
@@ -147,8 +179,8 @@ export async function cancelSubscription() {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true } }, { $set: { plan: "none", plan_renews_at: null }, $inc: { revision: 1 } }, { session });
-      if (!company.matchedCount) throw new Error("Company not found or suspended");
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $set: { plan: "none", plan_renews_at: null }, $inc: { revision: 1 } }, { session });
+      if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
       await OpportunityModel.updateMany({ company_id: c.id, status: "open" }, { $set: { status: "draft" } }, { session });
     });
   } finally { await session.endSession(); }
@@ -156,12 +188,18 @@ export async function cancelSubscription() {
   redirect("/dashboard/billing");
 }
 export async function updateProfile(_: FormState, fd: FormData): Promise<FormState> {
-  const c = await requireCompany();
+  const c = await requireAccount();
   const name = text(fd, "name", 120), industry = text(fd, "industry", 80), website = text(fd, "website", 200);
+  const country = countryName(fd.get("country"));
   if (!name || !industry) return { error: "Company name and industry are required." };
+  if (!country) return { error: "Select a country from the list." };
+  const identityChanged = name !== c.name || country !== (c.country ?? "");
+  if (c.verificationStatus === "approved" && identityChanged) return { error: "Contact an administrator to change the name or country of a verified company." };
   if (website && !/^https?:\/\/.+\..+/.test(website)) return { error: "Website must start with http:// or https://" };
-  await CompanyModel.updateOne({ id: c.id }, { $set: { name, industry, website: website || null,
-    size: text(fd, "size", 30) || null, country: text(fd, "country", 60) || null, description: text(fd, "description", 1000) || null } });
+  const result = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: c.verificationStatus === "not_submitted" ? { $exists: false } : c.verificationStatus }, { $set: { name, industry, website: website || null,
+    size: text(fd, "size", 30) || null, country: country, description: text(fd, "description", 1000) || null },
+    ...(identityChanged ? { $inc: { verification_revision: 1, revision: 1 } } : {}) });
+  if (!result.matchedCount) return { error: "Account status changed. Refresh the page and try again." };
   revalidatePath("/dashboard", "layout");
   return { ok: "Profile saved." };
 }

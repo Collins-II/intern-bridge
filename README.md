@@ -25,12 +25,26 @@ private DNS). This changes Node's `dns.resolve` servers for the entire app or
 migration process, not Windows settings; `dns.lookup` still uses system DNS.
 Public resolvers receive the queried hostnames and may be blocked by the
 network or unable to resolve private hosts.
+The development and production start scripts preload this configuration in
+Next.js worker processes. Use those scripts instead of invoking `next` directly
+when custom MongoDB DNS resolvers are needed.
 
 The separate Admin Central portal can suspend company accounts. Suspended
 companies cannot sign in or access their dashboard, and their opportunities
 are not public. Suspension revokes existing sessions and moves open
 opportunities to draft; restoring access does not republish them. Deploy the
 portal and this version of InternBridge together to enforce these rules.
+
+Company registration requires a country (chosen from a flag dropdown; Zambia is
+the default) and a 10-digit TPIN. Admin Central must independently check the
+TPIN against official records and record review notes before approving the company. These
+details are claims, not automatic proof or verification of the account holder's
+authority. No documents are uploaded. New and existing companies without
+approval may sign in and update their profile and registration details, but
+cannot access student data, publish opportunities or use billing. Existing
+open opportunities are hidden until approval. Rejection or revocation moves
+open opportunities to draft; reapproval does not republish those drafts.
+Deploy the corresponding Admin Central changes together with this app.
 
 ## Migrate existing SQLite data
 
@@ -60,6 +74,12 @@ use TLS, backups and appropriate monitoring. Login throttling uses the
 forwarded IP address supplied by the deployment platform; configure trusted
 ingress so clients cannot spoof it. Verify the migration and all application
 flows against your MongoDB deployment before serving production traffic.
+
+Production launch also requires verified work-email ownership, a process to
+confirm that the registrant is authorized to represent the registered company,
+reviewer training and registry access, an appropriate privacy and retention
+policy, and a protected admin portal with MFA. Registry details and manual
+approval alone do not establish these controls.
 
 Run `npm run lint` and `npm run build` to validate changes.
 

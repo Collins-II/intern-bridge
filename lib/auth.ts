@@ -17,6 +17,8 @@ export interface Company {
   size: string | null;
   country: string | null;
   description: string | null;
+  verificationStatus: string;
+  tpin: string;
   planId: string;
   renewsAt: string | null;
   plan: Plan;
@@ -73,14 +75,22 @@ export async function getCompany(): Promise<Company | null> {
     id: r.id, userId: r.user_id, email: user.email, name: r.name ?? "",
     industry: r.industry ?? "", website: r.website ?? null, size: r.size ?? null,
     country: r.country ?? null, description: r.description ?? null,
+    verificationStatus: r.verification_status ?? "not_submitted",
+    tpin: r.tpin ?? "",
     planId: r.plan, renewsAt: r.plan_renews_at ?? null,
     plan: effectivePlan(r.plan, r.plan_renews_at ?? null),
   };
 }
 
-export async function requireCompany(): Promise<Company> {
+export async function requireAccount(): Promise<Company> {
   const c = await getCompany();
   if (!c) redirect("/login");
+  return c;
+}
+
+export async function requireCompany(): Promise<Company> {
+  const c = await requireAccount();
+  if (c.verificationStatus !== "approved") redirect("/dashboard/settings");
   return c;
 }
 

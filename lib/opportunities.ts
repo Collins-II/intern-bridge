@@ -10,7 +10,7 @@ export interface Opportunity {
   deadline: string | null; status: string; createdAt: string; applicants?: number;
 }
 
-async function findOpportunities(filter: Record<string, unknown>): Promise<(Opportunity & { plan: string; renewsAt: string | null; suspended: boolean })[]> {
+async function findOpportunities(filter: Record<string, unknown>): Promise<(Opportunity & { plan: string; renewsAt: string | null; suspended: boolean; verified: boolean })[]> {
   await connectDB();
   const rows = await OpportunityModel.find(filter).sort({ id: -1 }).lean();
   const ids = [...new Set(rows.map((r) => r.company_id).filter((id): id is number => id != null))];
@@ -28,7 +28,7 @@ async function findOpportunities(filter: Record<string, unknown>): Promise<(Oppo
       workMode: r.work_mode ?? "", type: r.type ?? "", stipend: r.stipend ?? null,
       skills: r.skills, deadline: r.deadline ?? null, status: r.status ?? "",
       createdAt: r.created_at, applicants: counts.find((a) => a._id === r.id)?.count ?? 0,
-      plan: c.plan, renewsAt: c.plan_renews_at ?? null, suspended: !!c.suspended,
+      plan: c.plan, renewsAt: c.plan_renews_at ?? null, suspended: !!c.suspended, verified: c.verification_status === "approved",
     }];
   });
 }
@@ -41,7 +41,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 export async function listPublic(f: { q?: string; type?: string; mode?: string; page: number; limit: number }) {
   const rows = await findOpportunities({ status: "open", $or: [{ deadline: null }, { deadline: { $gte: today() } }] });
   const q = f.q?.toLowerCase();
-  const items = rows.filter((o) => !o.suspended && isActive(o.plan, o.renewsAt) &&
+  const items = rows.filter((o) => o.verified && !o.suspended && isActive(o.plan, o.renewsAt) &&
     (!f.type || o.type === f.type) && (!f.mode || o.workMode === f.mode) &&
     (!q || `${o.title} ${o.company} ${o.skills.join(" ")} ${o.location ?? ""}`.toLowerCase().includes(q)));
   return { items: items.slice((f.page - 1) * f.limit, f.page * f.limit), total: items.length };
@@ -49,7 +49,7 @@ export async function listPublic(f: { q?: string; type?: string; mode?: string; 
 export async function getPublic(id: number): Promise<Opportunity | null> {
   const rows = await findOpportunities({ id, status: "open", $or: [{ deadline: null }, { deadline: { $gte: today() } }] });
   const r = rows[0];
-  return r && !r.suspended && isActive(r.plan, r.renewsAt) ? r : null;
+  return r && r.verified && !r.suspended && isActive(r.plan, r.renewsAt) ? r : null;
 }
 export async function listForCompany(companyId: number): Promise<Opportunity[]> {
   return findOpportunities({ company_id: companyId });

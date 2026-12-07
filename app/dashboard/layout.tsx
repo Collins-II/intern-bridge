@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { logout } from "@/app/actions";
-import { requireCompany } from "@/lib/auth";
+import { requireAccount } from "@/lib/auth";
 import { Logo } from "@/components/ui";
 import { NavLink } from "@/components/nav";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const c = await requireCompany();
+  const c = await requireAccount();
   return (
     <div className="flex flex-1 flex-col md:flex-row">
       <aside className="flex min-w-0 shrink-0 flex-col gap-6 bg-[#282f27] p-4 md:sticky md:top-0 md:h-screen md:w-64 md:p-6">
