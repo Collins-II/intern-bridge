@@ -16,7 +16,7 @@ export async function consumeView(companyId: number, studentId: number, plan: Pl
   try {
     return await session.withTransaction(async () => {
       const company = await CompanyModel.findOneAndUpdate({ id: companyId }, { $inc: { revision: 1 } }, { session, new: true }).lean();
-      if (!company || company.suspended || company.verification_status !== "approved") throw new Error("Company not found, suspended or not verified");
+      if (!company || company.suspended || company.verification_status !== "approved" || !company.authority_verified_at || !company.email_verified_at) throw new Error("Company not found, suspended or not verified");
       const currentPlan = effectivePlan(company.plan, company.plan_renews_at ?? null);
       if (currentPlan.id === "none") return false;
       if (!await lockSharedStudent({ id: studentId }, session)) return null;

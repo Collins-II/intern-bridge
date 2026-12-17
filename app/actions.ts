@@ -13,6 +13,7 @@ import { COMPENSATION, EXPERIENCE } from "@/lib/opportunity-filters";
 import { tpinNumber } from "@/lib/verification";
 import { countryName } from "@/lib/countries";
 import { lockSharedStudent } from "@/lib/students";
+import { issueCompanyEmailVerification, verifyCompanyEmail } from "@/lib/company-email";
 
 export interface FormState { error?: string; ok?: string }
 const text = (fd: FormData, k: string, max: number) => String(fd.get(k) ?? "").trim().slice(0, max);
@@ -50,6 +51,32 @@ export async function register(_: FormState, fd: FormData): Promise<FormState> {
   }
   await createSession(userId);
   redirect("/dashboard/settings");
+}
+
+export async function requestCompanyEmailVerification(_: FormState, _fd: FormData): Promise<FormState> {
+  const c = await requireAccount();
+  if (c.emailVerifiedAt) return { ok: "This work email is already verified." };
+  const key = `company-email-verification:${c.userId}`;
+  if (!await loginAllowed(key)) return { error: "Too many verification requests. Try again in 15 minutes." };
+  try {
+    await issueCompanyEmailVerification(c.userId, c.email);
+  } catch (error) {
+    console.error("Company email verification could not be sent:", error);
+    return { error: error instanceof Error ? error.message : "Email verification could not be sent." };
+  }
+  return { ok: "Verification email sent. Open the link to verify your work email." };
+}
+
+export async function verifyCompanyEmailAction(_: FormState, fd: FormData): Promise<FormState> {
+  const token = String(fd.get("token") ?? "");
+  try {
+    const verified = await verifyCompanyEmail(token);
+    if (!verified) return { error: "This verification link is invalid or expired. Request a new one." };
+  } catch (error) {
+    console.error("Company email verification failed:", error);
+    return { error: "Email verification could not be completed. Try again or contact support." };
+  }
+  redirect("/login?verified=1");
 }
 
 export async function submitVerification(_: FormState, fd: FormData): Promise<FormState> {
@@ -99,7 +126,7 @@ export async function saveOpportunity(_: FormState, fd: FormData): Promise<FormS
   try {
     error = await session.withTransaction(async () => {
       const company = await CompanyModel.findOneAndUpdate({ id: c.id }, { $inc: { revision: 1 } }, { session, new: true }).lean();
-      if (!company || company.suspended || company.verification_status !== "approved") throw new Error("Company not found, suspended or not verified");
+      if (!company || company.suspended || company.verification_status !== "approved" || !company.authority_verified_at || !company.email_verified_at) throw new Error("Company not found, suspended or not verified");
       const plan = effectivePlan(company.plan, company.plan_renews_at ?? null);
       const existing = id ? await OpportunityModel.findOne({ id, company_id: c.id }).session(session).lean() : null;
       if (id && !existing) return "Opportunity not found.";
@@ -125,7 +152,7 @@ export async function deleteOpportunity(fd: FormData) {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $inc: { revision: 1 } }, { session });
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved", authority_verified_at: { $type: "date" }, email_verified_at: { $type: "date" } }, { $inc: { revision: 1 } }, { session });
       if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
       const deleted = await OpportunityModel.deleteOne({ id, company_id: c.id }, { session });
       if (deleted.deletedCount) await Application.deleteMany({ opportunity_id: id }, { session });
@@ -141,7 +168,7 @@ export async function setApplicationStatus(fd: FormData) {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $inc: { revision: 1 } }, { session });
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved", authority_verified_at: { $type: "date" }, email_verified_at: { $type: "date" } }, { $inc: { revision: 1 } }, { session });
       if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
       await changeApplicationStatus(Number(fd.get("id")), c.id, status, session);
     });
@@ -154,7 +181,7 @@ export async function toggleShortlist(fd: FormData) {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $inc: { revision: 1 } }, { session });
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved", authority_verified_at: { $type: "date" }, email_verified_at: { $type: "date" } }, { $inc: { revision: 1 } }, { session });
       if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
       if (!await lockSharedStudent({ id: sid }, session)) throw new Error("Student not found");
       const removed = await Shortlist.deleteOne({ company_id: c.id, student_id: sid }, { session });
@@ -171,9 +198,9 @@ export async function subscribe(fd: FormData) {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $set: { plan, plan_renews_at: renews }, $inc: { revision: 1 } }, { session });
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved", authority_verified_at: { $type: "date" }, email_verified_at: { $type: "date" } }, { $set: { plan, plan_renews_at: renews }, $inc: { revision: 1 } }, { session });
       if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
-      await Payment.create([{ id: await nextId("payments", session), company_id: c.id, plan, amount: PLANS[plan].price }], { session });
+      await Payment.create([{ id: await nextId("payments", session), company_id: c.id, plan, amount: PLANS[plan].price, payment_mode: "simulated" }], { session });
     });
   } finally { await session.endSession(); }
   revalidatePath("/dashboard", "layout");
@@ -184,7 +211,7 @@ export async function cancelSubscription() {
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $set: { plan: "none", plan_renews_at: null }, $inc: { revision: 1 } }, { session });
+      const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved", authority_verified_at: { $type: "date" }, email_verified_at: { $type: "date" } }, { $set: { plan: "none", plan_renews_at: null }, $inc: { revision: 1 } }, { session });
       if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
       await OpportunityModel.updateMany({ company_id: c.id, status: "open" }, {
         $set: { status: "draft" }, $max: { last_activity_at: new Date().toISOString() },

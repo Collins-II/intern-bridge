@@ -18,6 +18,15 @@ require the campus API key except for health checks and CORS preflight requests.
 The proxy performs an initial route check; routes and actions also authorize
 requests themselves.
 
+Company work-email ownership must be confirmed from the profile page before
+student data, opportunity publishing, or subscriptions can be accessed. Configure
+`RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and the exact public `APP_ORIGIN` for
+verification mail. Before approval, an administrator must independently check
+the tax record and registrant authority and record separate review sources.
+Previously approved companies require authority re-review; their listings and
+employer access remain restricted until both checks and email verification are
+complete. Deploy the updated Admin Central and InternBridge together.
+
 MongoDB SRV and TXT lookups use `1.1.1.1` and `8.8.8.8` by default. Override
 them with the comma-separated `MONGODB_DNS_SERVERS` environment variable, or
 set it to an empty string to use the system DNS servers (for example, for
@@ -123,7 +132,10 @@ until the migration has been confirmed.
 
 ## Deployment limitations
 
-Billing is a sandbox that does not charge a card. Use a real payment provider
+Billing is a simulation: activation grants test access immediately without
+charging money or contacting Airtel Money. New records have
+`payment_mode: "simulated"`; older sandbox records are unmarked and are not
+proof of payment. Replace the simulator with a verified payment integration
 before charging customers or relying on subscriptions. Configure the MongoDB
 URI, database name, campus origin and API key as Vercel environment variables;
 never expose credentials to the browser. Restrict database network access and
@@ -132,15 +144,78 @@ forwarded IP address supplied by the deployment platform; configure trusted
 ingress so clients cannot spoof it. Verify the migration and all application
 flows against your MongoDB deployment before serving production traffic.
 
-Production launch also requires verified work-email ownership, a process to
-confirm that the registrant is authorized to represent the registered company,
-reviewer training and registry access, an appropriate privacy and retention
-policy, and a protected admin portal with MFA. Registry details and manual
-approval alone do not establish these controls.
+Production launch also requires reviewer training and official registry access,
+an appropriate privacy and retention policy, and a protected admin portal with
+MFA. Registry details and manual approval alone do not establish these controls.
+The readiness endpoint at `/api/v1/health` performs a MongoDB ping and returns
+503 when the database is unavailable; configure the hosting platform's
+readiness monitor against this route. Never use live Airtel Money credentials
+or production payment records in automated tests.
+
+### Operator release and incident checklist
+
+- Assign an on-call owner and escalation channel. Configure external HTTPS
+  monitoring of InternBridge `/api/v1/health` and InternAlumni and Admin Central
+  `/api/health`, alert on non-200 responses and sustained latency, and test
+  alert delivery. Ensure the Admin Central monitor can pass its access layer
+  without weakening protection for administrator pages. During an incident,
+  check application and MongoDB provider status, connectivity and logs; do not put credentials or
+  student data in incident reports. Restore service, verify readiness and
+  application submission, then document impact and follow-up.
+- Provision separate production and test databases with least-privilege
+  accounts, network restrictions, TLS and transaction support. Configure
+  automated backups, retention, access controls and encryption; periodically
+  restore into an isolated environment and verify application-level data and
+  transactions. Define a deletion schedule for backups and Cloudinary assets.
+- Configure server-only secrets and distinct HTTPS origins for each app.
+  Configure Resend and verify delivery, verification and recovery links using
+  controlled test accounts. Monitor alumni cron, queue failures and email
+  delivery; investigate failed cron invocations because they are not retried.
+- On a production-like isolated replica set, deploy coordinated app versions,
+  verify the migration and exercise consent, application, employer review,
+  moderation and withdrawal end to end. Record results and rollback procedures.
+  Do not point automated destructive tests at a shared or production database.
+- Do not launch paid billing: subscription activation is simulated, with no
+  actual payment or provider confirmation. Document moderation ownership,
+  abuse response, privacy, retention and deletion before opening access.
+
+#### Suggested monitoring and backup setup
+
+These are operator steps, not settings applied by this repository. Confirm
+the production providers, costs, privacy obligations and on-call recipient.
+
+1. In an external HTTPS uptime service, probe each readiness URL every minute,
+   with a 20-second timeout, and notify on three consecutive failures or
+   non-200 responses. Test both failure and recovery notifications. Provide
+   credentials to the Admin Central access layer using the monitor's secure
+   credential store; never make administrator pages public for a probe.
+2. In [Vercel Alerts](https://vercel.com/docs/alerts), configure available
+   function error and usage alerts for each project and route them to the
+   on-call owner. Plan and add-on requirements apply. Separately monitor
+   scheduled alumni cron completion, queue failures and email delivery; health
+   checks do not prove these services work.
+3. If production uses a supported MongoDB Atlas dedicated cluster, enable
+   Cloud Backup and point-in-time restore in the cluster configuration. In
+   [Backup Policy](https://www.mongodb.com/docs/atlas/backup/cloud-backup/configure-backup-policy/),
+   use daily snapshots retained for 30 days and a seven-day point-in-time
+   window as a starting policy, subject to privacy, legal and cost review.
+   Free and Flex tiers have different backup capabilities. Set
+   [Atlas alerts](https://www.mongodb.com/docs/atlas/configure-alerts/) for
+   backup failures, database availability and capacity, and send them to
+   on-call. Verify that snapshots are actually being created.
+4. Target at most 15 minutes of data loss and four hours to recover; these
+   are objectives, not guarantees. Before launch and at least quarterly,
+   restore into an isolated cluster, record recovery time and recovered point,
+   and verify transactions and a synthetic cross-app application. Protect
+   restored data and remove the temporary environment afterward. Separately
+   cover Cloudinary assets and backup deletion in the retention policy; Atlas
+   snapshots do not back up Cloudinary.
 
 Run `npm run lint`, `npm run build`, and `node --test` to validate changes.
 Set `TEST_MONGODB_URI` to a test replica set for the campus API integration
-tests; they create and remove a uniquely named test database.
+tests; they create a uniquely named test database and remove its known test
+collections. The test account needs collection creation and drop permissions;
+an interrupted test may require manual cleanup of its disposable database.
 
 Homepage photography: [Ninthgrid on Pexels — office meeting](https://www.pexels.com/photo/casual-office-meeting-in-lagos-nigeria-30688593/)
 and [team collaboration](https://www.pexels.com/photo/team-collaboration-in-modern-office-setting-30688909/).

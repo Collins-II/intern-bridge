@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     const opportunity = await OpportunityModel.findOne({ id: opportunityId, status: "open",
       $or: [{ deadline: null }, { deadline: { $gte: now.slice(0, 10) } }] }).session(session).lean();
     if (opportunity?.company_id == null) return { error: "Opportunity not found or closed", status: 404 } as const;
-    const company = await CompanyModel.findOneAndUpdate({ id: opportunity.company_id, suspended: { $ne: true }, verification_status: "approved" },
+    const company = await CompanyModel.findOneAndUpdate({ id: opportunity.company_id, suspended: { $ne: true }, verification_status: "approved", authority_verified_at: { $type: "date" }, email_verified_at: { $type: "date" } },
       { $inc: { revision: 1 } }, { returnDocument: "after", session }).lean();
     if (!company || !isActive(company.plan, company.plan_renews_at ?? null)) {
       return { error: "Opportunity not found or closed", status: 404 } as const;

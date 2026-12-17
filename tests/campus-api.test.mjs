@@ -27,6 +27,7 @@ const [applications, application, students, performance, opportunity, opportunit
   import("../lib/db.ts"),
   import("../lib/applications.ts"),
 ]);
+const { readiness } = await import("../lib/readiness.mjs");
 
 const key = randomUUID();
 process.env.CAMPUS_API_KEY = key;
@@ -59,6 +60,22 @@ test("withdrawal wins ties, blocks implicit re-sharing, and requires a newer exp
   assert.match(parseConsent({ consent: "false" }), /boolean/);
 });
 
+test("readiness returns only database availability and retains failures for logging", async () => {
+  assert.deepEqual(await readiness(async () => {}), {
+    status: 200,
+    body: { status: "ok", checks: { database: "ok" } },
+    error: null,
+  });
+  const failure = new Error("private connection detail");
+  const unavailable = await readiness(async () => { throw failure; });
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(unavailable.body, {
+    status: "unavailable",
+    checks: { database: "unavailable" },
+  });
+  assert.equal(unavailable.error, failure);
+});
+
 test("new campus routes reject unauthorized or invalid identifiers before touching MongoDB", async () => {
   assert.equal((await students.DELETE(request("students/s", "DELETE", undefined, "wrong"), context({ externalId: "s" }))).status, 401);
   assert.equal((await application.GET(request("applications/1?studentId=s", "GET", undefined, "wrong"), context({ id: "1" }))).status, 401);
@@ -71,20 +88,32 @@ test("new campus routes reject unauthorized or invalid identifiers before touchi
 
 test("campus API persists receipts, responses, reports and withdrawals", { skip: !process.env.TEST_MONGODB_URI }, async (t) => {
   process.env.MONGODB_URI = process.env.TEST_MONGODB_URI;
-  process.env.MONGODB_DB = `intern_recruiter_test_${randomUUID().replaceAll("-", "")}`;
+  const testDatabase = `it_${randomUUID().replaceAll("-", "")}`;
+  process.env.MONGODB_DB = testDatabase;
   t.after(async () => {
     try {
-      if (mongoose.connection.readyState === 1) await mongoose.connection.dropDatabase();
+      if (mongoose.connection.readyState === 1) {
+        if (mongoose.connection.name !== testDatabase) throw new Error("Refusing to clean up an unexpected database");
+        const allowed = new Set(mongoose.modelNames().map((name) => mongoose.model(name).collection.name));
+        const collections = await mongoose.connection.db.listCollections({}, { nameOnly: true }).toArray();
+        if (collections.some(({ name }) => !allowed.has(name))) throw new Error("Unexpected collection in test database; manual cleanup required");
+        for (const { name } of collections) await mongoose.connection.db.dropCollection(name);
+      }
     } finally { await mongoose.disconnect(); }
   });
   await db.connectDB();
-  await db.CompanyModel.create({ id: 1, user_id: 1, name: "Company", verification_status: "approved", plan: "growth", plan_renews_at: "2099-01-01 00:00:00" });
+  await db.CompanyModel.create({ id: 1, user_id: 1, name: "Company", verification_status: "approved", authority_verified_at: new Date(), email_verified_at: new Date(), plan: "growth", plan_renews_at: "2099-01-01 00:00:00" });
   await db.OpportunityModel.create({ id: 1, company_id: 1, title: "Opportunity", status: "open", stipend: "paid" });
   const opp = context({ id: "1" });
   const student = context({ externalId: "alumni-1" });
   const post = (value) => applications.POST(request("applications", "POST", value));
   const identity = { opportunityId: 1, studentId: "alumni-1" };
   const input = { ...identity, student: { name: "Student", email: "student@example.test" }, coverNote: "private" };
+  await db.CompanyModel.updateOne({ id: 1 }, { $unset: { authority_verified_at: 1 } });
+  assert.equal((await opportunity.GET(request("opportunities/1", "GET"), opp)).status, 404);
+  assert.equal((await post(input)).status, 404);
+  assert.equal(await db.StudentModel.exists({ external_id: "alumni-1" }), null);
+  await db.CompanyModel.updateOne({ id: 1 }, { $set: { authority_verified_at: new Date() } });
   assert.equal((await post({ ...input, studentId: "missing", opportunityId: 2 })).status, 404);
   assert.equal(await db.StudentModel.exists({ external_id: "missing" }), null);
   const preemptive = context({ externalId: "not-yet-synced" });

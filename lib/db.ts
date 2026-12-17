@@ -6,11 +6,18 @@ const options = { versionKey: false, autoIndex: false } as const;
 const id = { type: Number, required: true, unique: true };
 const date = { type: String, default: now };
 
-const userSchema = new Schema({ id, email: { type: String, required: true, unique: true }, password_hash: { type: String, required: true }, created_at: date }, options);
+const userSchema = new Schema({ id, email: { type: String, required: true, unique: true }, password_hash: { type: String, required: true }, email_verified_at: Date, created_at: date }, options);
 const sessionSchema = new Schema({ token_hash: { type: String, required: true, unique: true }, user_id: { type: Number, required: true }, expires_at: { type: Date, required: true } }, options);
 sessionSchema.index({ expires_at: 1 }, { expireAfterSeconds: 0 });
-const companySchema = new Schema({ id, user_id: { type: Number, required: true, unique: true }, name: String, industry: String, website: String, size: String, country: String, description: String, tpin: String, verification_status: String, verification_revision: { type: Number, default: 0 }, plan: { type: String, default: "none" }, plan_renews_at: String, suspended: { type: Boolean, default: false }, created_at: date, revision: { type: Number, default: 0 } }, options);
-const paymentSchema = new Schema({ id, company_id: Number, plan: String, amount: Number, created_at: date }, options);
+const companySchema = new Schema({ id, user_id: { type: Number, required: true, unique: true }, name: String, industry: String, website: String, size: String, country: String, description: String, tpin: String, email_verified_at: Date, authority_verified_at: Date, verification_status: String, verification_revision: { type: Number, default: 0 }, plan: { type: String, default: "none" }, plan_renews_at: String, suspended: { type: Boolean, default: false }, created_at: date, revision: { type: Number, default: 0 } }, options);
+const emailVerificationTokenSchema = new Schema({
+  token_hash: { type: String, required: true, unique: true },
+  user_id: { type: Number, required: true },
+  email: { type: String, required: true },
+  expires_at: { type: Date, required: true },
+}, options);
+emailVerificationTokenSchema.index({ expires_at: 1 }, { expireAfterSeconds: 0 });
+const paymentSchema = new Schema({ id, company_id: Number, plan: String, amount: Number, payment_mode: String, created_at: date }, options);
 const studentSchema = new Schema({ id, external_id: { type: String, required: true, unique: true }, name: String, email: String, university: String, major: String, gpa: Number, graduation_year: Number, level: String, skills: { type: [String], default: undefined }, bio: String, updated_at: date, consent_updated_at: String, withdrawn_at: String, revision: Number }, options);
 const performanceSchema = new Schema({ id, student_id: Number, kind: String, title: String, score: Number, note: String, created_at: date }, options);
 performanceSchema.index({ student_id: 1, kind: 1, title: 1 }, { unique: true });
@@ -48,8 +55,13 @@ export const Shortlist = model("Shortlist", shortlistSchema, "shortlist");
 export const ProfileView = model("ProfileView", viewSchema, "profile_views");
 export const Counter = model("Counter", counterSchema, "counters");
 export const LoginAttempt = model("LoginAttempt", attemptSchema, "login_attempts");
+export const CompanyEmailVerificationToken = model(
+  "CompanyEmailVerificationToken",
+  emailVerificationTokenSchema,
+  "company_email_verification_tokens",
+);
 
-const models = [User, Session, CompanyModel, Payment, StudentModel, Performance, OpportunityModel, OpportunityReport, Application, Shortlist, ProfileView, Counter, LoginAttempt];
+const models = [User, Session, CompanyModel, Payment, StudentModel, Performance, OpportunityModel, OpportunityReport, Application, Shortlist, ProfileView, Counter, LoginAttempt, CompanyEmailVerificationToken];
 const globalCache = globalThis as typeof globalThis & { mongooseConnection?: Promise<typeof mongoose> };
 
 export async function connectDB() {

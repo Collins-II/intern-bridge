@@ -15,8 +15,8 @@ export default async function Billing({ searchParams }: { searchParams: Promise<
       <div><h1 className="h1">Subscription</h1>
         <p className="text-sm text-muted">{c.plan.id === "none" ? "Choose a plan to unlock academics and publish opportunities." : `${c.plan.name} plan · renews ${c.renewsAt?.slice(0, 10)}`}</p></div>
       {sp.welcome && <Alert kind="ok">Welcome aboard! Pick a plan to get started.</Alert>}
-      {sp.subscribed && <Alert kind="ok">Subscription activated.</Alert>}
-      <p className="border-l-2 border-accent bg-soft px-4 py-3 text-xs text-[#4e594d]">Sandbox billing: plans activate instantly without charging a card. Connect a payment provider before going live.</p>
+      {sp.subscribed && <Alert kind="ok">Simulated subscription activated. No payment was made.</Alert>}
+      <p className="border-l-2 border-accent bg-soft px-4 py-3 text-xs text-[#4e594d]">Payment simulation only: selecting a plan activates test access without charging money. Airtel Money is not connected. Do not use this as production billing.</p>
 
       <div className="grid gap-5 lg:grid-cols-3">
         {PAID_PLANS.map((p) => {
@@ -24,10 +24,10 @@ export default async function Billing({ searchParams }: { searchParams: Promise<
           return (
             <div key={p.id} className={`card flex flex-col ${current ? "ring-2 ring-brand" : ""}`}>
               <div className="flex items-center justify-between"><h2 className="font-semibold">{p.name}</h2>{current && <span className="badge-ok">Current</span>}</div>
-              <p className="mt-2 text-3xl font-extrabold">${p.price}<span className="text-sm font-medium text-muted"> / mo</span></p>
+              <p className="mt-2 text-3xl font-extrabold">${p.price}<span className="text-sm font-medium text-muted"> / mo simulated</span></p>
               <ul className="my-5 flex-1 space-y-2 text-sm">{p.features.map((f) => <li key={f} className="flex gap-2"><span className="text-accent">✓</span>{f}</li>)}</ul>
               <form action={subscribe}><input type="hidden" name="plan" value={p.id} />
-                <button className={`${current ? "btn-ghost" : "btn"} w-full`}>{current ? "Renew for 30 days" : c.plan.id === "none" ? `Subscribe to ${p.name}` : `Switch to ${p.name}`}</button></form>
+                <button className={`${current ? "btn-ghost" : "btn"} w-full`}>{current ? "Simulate renewal" : `Simulate ${p.name} activation`}</button></form>
             </div>
           );
         })}
@@ -39,9 +39,9 @@ export default async function Billing({ searchParams }: { searchParams: Promise<
       )}
 
       {invoices.length > 0 && (
-        <div className="card space-y-3"><h2 className="font-semibold">Payment history</h2>
+        <div className="card space-y-3"><h2 className="font-semibold">Simulated payment history</h2>
           <ul className="divide-y divide-line text-sm">
-            {invoices.map((i) => <li key={i.id} className="flex justify-between py-2"><span className="capitalize">{i.plan} · {i.created_at.slice(0, 10)}</span><span className="font-semibold">${i.amount}</span></li>)}
+            {invoices.map((i) => <li key={i.id} className="flex justify-between py-2"><span className="capitalize">{i.plan} · {i.created_at.slice(0, 10)} · {i.payment_mode === "simulated" ? "simulated" : "legacy sandbox"}</span><span className="font-semibold">${i.amount}</span></li>)}
           </ul></div>
       )}
     </div>

@@ -11,6 +11,7 @@ export interface Company {
   id: number;
   userId: number;
   email: string;
+  emailVerifiedAt: Date | null;
   name: string;
   industry: string;
   website: string | null;
@@ -18,6 +19,7 @@ export interface Company {
   country: string | null;
   description: string | null;
   verificationStatus: string;
+  authorityVerified: boolean;
   tpin: string;
   planId: string;
   renewsAt: string | null;
@@ -73,9 +75,11 @@ export async function getCompany(): Promise<Company | null> {
   if (!r || !user || r.suspended) return null;
   return {
     id: r.id, userId: r.user_id, email: user.email, name: r.name ?? "",
+    emailVerifiedAt: user.email_verified_at ?? null,
     industry: r.industry ?? "", website: r.website ?? null, size: r.size ?? null,
     country: r.country ?? null, description: r.description ?? null,
     verificationStatus: r.verification_status ?? "not_submitted",
+    authorityVerified: !!r.authority_verified_at,
     tpin: r.tpin ?? "",
     planId: r.plan, renewsAt: r.plan_renews_at ?? null,
     plan: effectivePlan(r.plan, r.plan_renews_at ?? null),
@@ -90,7 +94,8 @@ export async function requireAccount(): Promise<Company> {
 
 export async function requireCompany(): Promise<Company> {
   const c = await requireAccount();
-  if (c.verificationStatus !== "approved") redirect("/dashboard/settings");
+  if (!c.emailVerifiedAt) redirect("/dashboard/settings?email=required");
+  if (c.verificationStatus !== "approved" || !c.authorityVerified) redirect("/dashboard/settings");
   return c;
 }
 

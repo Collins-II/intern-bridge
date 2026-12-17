@@ -32,7 +32,7 @@ async function findOpportunities(filter: Record<string, unknown>): Promise<(Oppo
       skills: r.skills, deadline: r.deadline ?? null, status: r.status ?? "",
       createdAt: r.created_at, lastActivityAt: r.last_activity_at ?? r.created_at, lastResponseAt: r.last_response_at ?? null,
       applicants: counts.find((a) => a._id === r.id)?.count ?? 0,
-      plan: c.plan, renewsAt: c.plan_renews_at ?? null, suspended: !!c.suspended, verified: c.verification_status === "approved",
+      plan: c.plan, renewsAt: c.plan_renews_at ?? null, suspended: !!c.suspended, verified: c.verification_status === "approved" && !!c.authority_verified_at && !!c.email_verified_at,
     }];
   });
 }
