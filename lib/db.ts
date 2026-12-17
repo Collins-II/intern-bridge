@@ -14,7 +14,7 @@ const paymentSchema = new Schema({ id, company_id: Number, plan: String, amount:
 const studentSchema = new Schema({ id, external_id: { type: String, required: true, unique: true }, name: String, email: String, university: String, major: String, gpa: Number, graduation_year: Number, level: String, skills: { type: [String], default: undefined }, bio: String, updated_at: date, consent_updated_at: String, withdrawn_at: String, revision: Number }, options);
 const performanceSchema = new Schema({ id, student_id: Number, kind: String, title: String, score: Number, note: String, created_at: date }, options);
 performanceSchema.index({ student_id: 1, kind: 1, title: 1 }, { unique: true });
-const opportunitySchema = new Schema({ id, company_id: Number, title: String, description: String, location: String, work_mode: String, type: String, stipend: String, skills: { type: [String], default: [] }, deadline: String, status: String, created_at: date, last_activity_at: String, last_response_at: String }, options);
+const opportunitySchema = new Schema({ id, company_id: Number, title: String, description: String, location: String, work_mode: String, type: String, stipend: String, compensation: String, experience: String, skills: { type: [String], default: [] }, deadline: String, status: String, created_at: date, last_activity_at: String, last_response_at: String }, options);
 opportunitySchema.index({ company_id: 1, status: 1 });
 const opportunityReportSchema = new Schema({ opportunity_id: { type: Number, required: true }, report_id: { type: String, required: true }, reason: { type: String, required: true }, created_at: date }, options);
 opportunityReportSchema.index({ opportunity_id: 1, report_id: 1 }, { unique: true });

@@ -1,6 +1,7 @@
 import { ActionForm } from "@/components/form";
 import { saveOpportunity } from "@/app/actions";
 import { MODES, TYPES, type Opportunity } from "@/lib/opportunities";
+import { COMPENSATION, EXPERIENCE } from "@/lib/opportunity-filters";
 
 export function OpportunityForm({ o }: { o?: Opportunity }) {
   return (
@@ -18,6 +19,10 @@ export function OpportunityForm({ o }: { o?: Opportunity }) {
         <input id="location" name="location" maxLength={120} defaultValue={o?.location ?? ""} className="input" /></div>
       <div><label className="label" htmlFor="stipend">Stipend</label>
         <input id="stipend" name="stipend" maxLength={60} defaultValue={o?.stipend ?? ""} className="input" placeholder="e.g. $500 / month" /></div>
+      <div><label className="label" htmlFor="compensation">Compensation category</label>
+        <select id="compensation" name="compensation" className="input" defaultValue={o?.compensation ?? ""}><option value="">Not specified</option>{COMPENSATION.map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
+      <div><label className="label" htmlFor="experience">Experience level</label>
+        <select id="experience" name="experience" className="input" defaultValue={o?.experience ?? ""}><option value="">Not specified</option>{EXPERIENCE.map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
       <div><label className="label" htmlFor="skills">Skills (comma separated)</label>
         <input id="skills" name="skills" maxLength={400} defaultValue={o?.skills.join(", ")} className="input" /></div>
       <div><label className="label" htmlFor="deadline">Application deadline</label>

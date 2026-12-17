@@ -1,5 +1,6 @@
 import { Application, CompanyModel, OpportunityModel, connectDB } from "./db";
 import { isActive } from "./plans";
+import { matchesOpportunityFilters } from "./opportunity-filters";
 
 export const TYPES = ["internship", "graduate-program", "attachment", "part-time"] as const;
 export const MODES = ["onsite", "hybrid", "remote"] as const;
@@ -7,6 +8,7 @@ export const APP_STATUSES = ["applied", "reviewing", "shortlisted", "interview",
 export interface Opportunity {
   id: number; companyId: number; company: string; industry: string; title: string; description: string;
   location: string | null; workMode: string; type: string; stipend: string | null; skills: string[];
+  compensation: string | null; experience: string | null;
   deadline: string | null; status: string; createdAt: string; lastActivityAt: string; lastResponseAt: string | null; applicants?: number;
 }
 
@@ -26,6 +28,7 @@ async function findOpportunities(filter: Record<string, unknown>): Promise<(Oppo
       id: r.id, companyId: c.id, company: c.name ?? "", industry: c.industry ?? "",
       title: r.title ?? "", description: r.description ?? "", location: r.location ?? null,
       workMode: r.work_mode ?? "", type: r.type ?? "", stipend: r.stipend ?? null,
+      compensation: r.compensation ?? null, experience: r.experience ?? null,
       skills: r.skills, deadline: r.deadline ?? null, status: r.status ?? "",
       createdAt: r.created_at, lastActivityAt: r.last_activity_at ?? r.created_at, lastResponseAt: r.last_response_at ?? null,
       applicants: counts.find((a) => a._id === r.id)?.count ?? 0,
@@ -35,15 +38,15 @@ async function findOpportunities(filter: Record<string, unknown>): Promise<(Oppo
 }
 export function toPublic(o: Opportunity) {
   return { id: o.id, company: o.company, industry: o.industry, title: o.title, description: o.description,
-    location: o.location, workMode: o.workMode, type: o.type, stipend: o.stipend, skills: o.skills,
+    location: o.location, workMode: o.workMode, type: o.type, stipend: o.stipend, compensation: o.compensation, experience: o.experience, skills: o.skills,
     deadline: o.deadline, createdAt: o.createdAt, lastActivityAt: o.lastActivityAt, lastResponseAt: o.lastResponseAt };
 }
 const today = () => new Date().toISOString().slice(0, 10);
-export async function listPublic(f: { q?: string; type?: string; mode?: string; page: number; limit: number }) {
+export async function listPublic(f: { q?: string; type?: string; mode?: string; location?: string; compensation?: string; experience?: string; before?: number; page: number; limit: number }) {
   const rows = await findOpportunities({ status: "open", $or: [{ deadline: null }, { deadline: { $gte: today() } }] });
   const q = f.q?.toLowerCase();
-  const items = rows.filter((o) => o.verified && !o.suspended && isActive(o.plan, o.renewsAt) &&
-    (!f.type || o.type === f.type) && (!f.mode || o.workMode === f.mode) &&
+  const items = rows.filter((o) => o.verified && !o.suspended && isActive(o.plan, o.renewsAt) && (!f.before || o.id < f.before) &&
+    (!f.type || o.type === f.type) && (!f.mode || o.workMode === f.mode) && matchesOpportunityFilters(o, f) &&
     (!q || `${o.title} ${o.company} ${o.skills.join(" ")} ${o.location ?? ""}`.toLowerCase().includes(q)));
   return { items: items.slice((f.page - 1) * f.limit, f.page * f.limit), total: items.length };
 }

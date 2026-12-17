@@ -16,12 +16,13 @@ registerHooks({
   },
 });
 
-const [applications, application, students, performance, opportunity, reports, db, { changeApplicationStatus }] = await Promise.all([
+const [applications, application, students, performance, opportunity, opportunityList, reports, db, { changeApplicationStatus }] = await Promise.all([
   import("../app/api/v1/applications/route.ts"),
   import("../app/api/v1/applications/[id]/route.ts"),
   import("../app/api/v1/students/[externalId]/route.ts"),
   import("../app/api/v1/students/[externalId]/performance/route.ts"),
   import("../app/api/v1/opportunities/[id]/route.ts"),
+  import("../app/api/v1/opportunities/route.ts"),
   import("../app/api/v1/opportunities/[id]/reports/route.ts"),
   import("../lib/db.ts"),
   import("../lib/applications.ts"),
@@ -63,6 +64,7 @@ test("new campus routes reject unauthorized or invalid identifiers before touchi
   assert.equal((await application.GET(request("applications/1?studentId=s", "GET", undefined, "wrong"), context({ id: "1" }))).status, 401);
   assert.equal((await reports.POST(request("opportunities/1/reports", "POST", {}, "wrong"), context({ id: "1" }))).status, 401);
   assert.equal((await application.GET(request("applications/no?studentId=s", "GET"), context({ id: "no" }))).status, 422);
+  assert.equal((await opportunityList.GET(request("opportunities?before=0", "GET"))).status, 400);
   assert.equal((await applications.POST(request("applications", "POST", { studentId: "x".repeat(101), opportunityId: 1 }))).status, 422);
   assert.equal((await reports.POST(request("opportunities/1/reports", "POST", { reportId: "student-id", reason: "scam" }), context({ id: "1" }))).status, 422);
 });
@@ -141,4 +143,14 @@ test("campus API persists receipts, responses, reports and withdrawals", { skip:
   assert.equal(granted.consent, true);
   assert.equal((await remove()).status, 409);
   assert.deepEqual(await data(await applications.GET(request("applications?studentId=alumni-1", "GET")), 200), []);
+  await db.OpportunityModel.create([
+    { id: 2, company_id: 1, title: "Older", status: "open" },
+    { id: 3, company_id: 1, title: "Newer", status: "open" },
+  ]);
+  const first = await (await opportunityList.GET(request("opportunities?page=1&limit=1", "GET"))).json();
+  assert.equal(first.meta.cursorVersion, 1);
+  assert.deepEqual(first.data.map((item) => item.id), [3]);
+  await db.OpportunityModel.create({ id: 4, company_id: 1, title: "Added during scan", status: "open" });
+  const next = await (await opportunityList.GET(request("opportunities?page=1&limit=1&before=3", "GET"))).json();
+  assert.deepEqual(next.data.map((item) => item.id), [2]);
 });

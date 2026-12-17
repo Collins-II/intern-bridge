@@ -9,6 +9,7 @@ import { changeApplicationStatus } from "@/lib/applications";
 import { createSession, destroySession, hashPassword, loginAllowed, recordLogin, requireAccount, requireCompany, verifyPassword } from "@/lib/auth";
 import { effectivePlan, PLANS, type PlanId } from "@/lib/plans";
 import { APP_STATUSES, MODES, TYPES } from "@/lib/opportunities";
+import { COMPENSATION, EXPERIENCE } from "@/lib/opportunity-filters";
 import { tpinNumber } from "@/lib/verification";
 import { countryName } from "@/lib/countries";
 import { lockSharedStudent } from "@/lib/students";
@@ -84,13 +85,15 @@ export async function saveOpportunity(_: FormState, fd: FormData): Promise<FormS
   const title = text(fd, "title", 140), description = text(fd, "description", 5000);
   const type = text(fd, "type", 30), mode = text(fd, "workMode", 20), status = text(fd, "status", 10);
   const deadline = text(fd, "deadline", 10);
+  const compensation = text(fd, "compensation", 20), experience = text(fd, "experience", 20);
   if (title.length < 3 || description.length < 20) return { error: "Add a title and a description (20+ characters)." };
   if (!(TYPES as readonly string[]).includes(type) || !(MODES as readonly string[]).includes(mode)) return { error: "Invalid type or work mode." };
+  if ((compensation && !COMPENSATION.some((value) => value === compensation)) || (experience && !EXPERIENCE.some((value) => value === experience))) return { error: "Invalid compensation or experience level." };
   if (!["open", "draft", "closed"].includes(status)) return { error: "Invalid status." };
   if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return { error: "Invalid deadline." };
   const skills = text(fd, "skills", 400).split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20);
   const fields = { title, description, location: text(fd, "location", 120) || null, work_mode: mode, type,
-    stipend: text(fd, "stipend", 60) || null, skills, deadline: deadline || null, status };
+    stipend: text(fd, "stipend", 60) || null, compensation: compensation || null, experience: experience || null, skills, deadline: deadline || null, status };
   const session = await mongoose.startSession();
   let error: string | undefined;
   try {

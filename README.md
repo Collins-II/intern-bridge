@@ -90,6 +90,18 @@ payload in `data`.
   student IDs or notes. Retry with the same UUID and reason for `200` instead
   of a duplicate `201`; changing the reason for the same UUID returns `409`.
   Operators can review these records in the `opportunity_reports` collection.
+- Employers can optionally specify compensation (`paid` or `unpaid`) and
+  experience (`student`, `entry`, `mid`, or `senior`). Existing listings
+  remain unspecified until edited; the app does not infer a category from
+  free-text stipends. The list API accepts `location`, `compensation`, and
+  `experience` filters and returns `meta.filterVersion: 1`. Location is a
+  case-insensitive substring. Unspecified categories do not match a category
+  filter. Deploy this API before the corresponding InternAlumni filter UI.
+- The list API supports `before=<id>` with `page=1` for descending-ID
+  pagination and advertises `meta.cursorVersion: 1`. It returns only IDs
+  strictly smaller than the cursor, allowing the alumni app to scan for job
+  alerts without sending members' private career topics. Newer listings added
+  during a scan are considered in the following scan.
 
 ## Migrate existing SQLite data
 

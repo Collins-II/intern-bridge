@@ -4,7 +4,7 @@ import { Logo } from "@/components/ui";
 export const metadata = { title: "Campus app API" };
 
 const endpoints = [
-  ["GET", "/api/v1/opportunities", "List open opportunities. Query: q, type, workMode, page, limit."],
+  ["GET", "/api/v1/opportunities", "List open opportunities. Query: q, type, workMode, location, compensation (paid or unpaid), experience (student, entry, mid, senior), page, limit. Unspecified fields do not match a filter."],
   ["GET", "/api/v1/opportunities/{id}", "Includes stipend, lastActivityAt and lastResponseAt (null if no recruiter response is recorded)."],
   ["POST", "/api/v1/opportunities/{id}/reports", "Report a public listing with { reportId, reason }. Reuse the same random UUID v4 when retrying."],
   ["PUT", "/api/v1/students/{externalId}", "Sync a profile. Omitted consent preserves existing sharing state. Use { consent: false } to withdraw, or a full profile with consent: true and a newer consentUpdatedAt to resume."],
