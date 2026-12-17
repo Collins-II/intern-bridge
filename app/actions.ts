@@ -4,12 +4,14 @@ import mongoose from "mongoose";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { Application, CompanyModel, OpportunityModel, Payment, Shortlist, StudentModel, User, connectDB, isDuplicateKey, nextId } from "@/lib/db";
+import { Application, CompanyModel, OpportunityModel, Payment, Shortlist, User, connectDB, isDuplicateKey, nextId } from "@/lib/db";
+import { changeApplicationStatus } from "@/lib/applications";
 import { createSession, destroySession, hashPassword, loginAllowed, recordLogin, requireAccount, requireCompany, verifyPassword } from "@/lib/auth";
 import { effectivePlan, PLANS, type PlanId } from "@/lib/plans";
 import { APP_STATUSES, MODES, TYPES } from "@/lib/opportunities";
 import { tpinNumber } from "@/lib/verification";
 import { countryName } from "@/lib/countries";
+import { lockSharedStudent } from "@/lib/students";
 
 export interface FormState { error?: string; ok?: string }
 const text = (fd: FormData, k: string, max: number) => String(fd.get(k) ?? "").trim().slice(0, max);
@@ -104,8 +106,9 @@ export async function saveOpportunity(_: FormState, fd: FormData): Promise<FormS
         if (plan.opportunities !== -1 && count >= plan.opportunities)
           return `Your ${plan.name} plan allows ${plan.opportunities} open opportunities. Close one or upgrade.`;
       }
-      if (existing) await OpportunityModel.updateOne({ id, company_id: c.id }, { $set: fields }, { session });
-      else await OpportunityModel.create([{ id: await nextId("opportunities", session), company_id: c.id, ...fields }], { session });
+      const now = new Date().toISOString();
+      if (existing) await OpportunityModel.updateOne({ id, company_id: c.id }, { $set: fields, $max: { last_activity_at: now } }, { session });
+      else await OpportunityModel.create([{ id: await nextId("opportunities", session), company_id: c.id, ...fields, created_at: now, last_activity_at: now }], { session });
       return undefined;
     });
   } finally { await session.endSession(); }
@@ -137,8 +140,7 @@ export async function setApplicationStatus(fd: FormData) {
     await session.withTransaction(async () => {
       const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $inc: { revision: 1 } }, { session });
       if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
-      const ids = await OpportunityModel.find({ company_id: c.id }).distinct("id").session(session);
-      await Application.updateOne({ id: Number(fd.get("id")), opportunity_id: { $in: ids } }, { $set: { status } }, { session });
+      await changeApplicationStatus(Number(fd.get("id")), c.id, status, session);
     });
   } finally { await session.endSession(); }
   revalidatePath("/dashboard", "layout");
@@ -151,7 +153,7 @@ export async function toggleShortlist(fd: FormData) {
     await session.withTransaction(async () => {
       const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $inc: { revision: 1 } }, { session });
       if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
-      if (!await StudentModel.exists({ id: sid }).session(session)) throw new Error("Student not found");
+      if (!await lockSharedStudent({ id: sid }, session)) throw new Error("Student not found");
       const removed = await Shortlist.deleteOne({ company_id: c.id, student_id: sid }, { session });
       if (!removed.deletedCount) await Shortlist.updateOne({ company_id: c.id, student_id: sid }, { $setOnInsert: { created_at: new Date().toISOString() } }, { upsert: true, session });
     });
@@ -181,7 +183,9 @@ export async function cancelSubscription() {
     await session.withTransaction(async () => {
       const company = await CompanyModel.updateOne({ id: c.id, suspended: { $ne: true }, verification_status: "approved" }, { $set: { plan: "none", plan_renews_at: null }, $inc: { revision: 1 } }, { session });
       if (!company.matchedCount) throw new Error("Company not found, suspended or not verified");
-      await OpportunityModel.updateMany({ company_id: c.id, status: "open" }, { $set: { status: "draft" } }, { session });
+      await OpportunityModel.updateMany({ company_id: c.id, status: "open" }, {
+        $set: { status: "draft" }, $max: { last_activity_at: new Date().toISOString() },
+      }, { session });
     });
   } finally { await session.endSession(); }
   revalidatePath("/dashboard", "layout");

@@ -8,6 +8,7 @@
     "start": "node scripts/next-with-dns.mjs start -p 4000",
     "lint": "eslint",
     "migrate:sqlite": "node scripts/migrate-sqlite.mjs",
+    "test": "node --test tests/*.test.mjs",
     "test:migration": "node --test tests/migration.test.mjs"
   },
   "dependencies": {

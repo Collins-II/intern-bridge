@@ -7,7 +7,7 @@ export const APP_STATUSES = ["applied", "reviewing", "shortlisted", "interview",
 export interface Opportunity {
   id: number; companyId: number; company: string; industry: string; title: string; description: string;
   location: string | null; workMode: string; type: string; stipend: string | null; skills: string[];
-  deadline: string | null; status: string; createdAt: string; applicants?: number;
+  deadline: string | null; status: string; createdAt: string; lastActivityAt: string; lastResponseAt: string | null; applicants?: number;
 }
 
 async function findOpportunities(filter: Record<string, unknown>): Promise<(Opportunity & { plan: string; renewsAt: string | null; suspended: boolean; verified: boolean })[]> {
@@ -27,7 +27,8 @@ async function findOpportunities(filter: Record<string, unknown>): Promise<(Oppo
       title: r.title ?? "", description: r.description ?? "", location: r.location ?? null,
       workMode: r.work_mode ?? "", type: r.type ?? "", stipend: r.stipend ?? null,
       skills: r.skills, deadline: r.deadline ?? null, status: r.status ?? "",
-      createdAt: r.created_at, applicants: counts.find((a) => a._id === r.id)?.count ?? 0,
+      createdAt: r.created_at, lastActivityAt: r.last_activity_at ?? r.created_at, lastResponseAt: r.last_response_at ?? null,
+      applicants: counts.find((a) => a._id === r.id)?.count ?? 0,
       plan: c.plan, renewsAt: c.plan_renews_at ?? null, suspended: !!c.suspended, verified: c.verification_status === "approved",
     }];
   });
@@ -35,7 +36,7 @@ async function findOpportunities(filter: Record<string, unknown>): Promise<(Oppo
 export function toPublic(o: Opportunity) {
   return { id: o.id, company: o.company, industry: o.industry, title: o.title, description: o.description,
     location: o.location, workMode: o.workMode, type: o.type, stipend: o.stipend, skills: o.skills,
-    deadline: o.deadline, createdAt: o.createdAt };
+    deadline: o.deadline, createdAt: o.createdAt, lastActivityAt: o.lastActivityAt, lastResponseAt: o.lastResponseAt };
 }
 const today = () => new Date().toISOString().slice(0, 10);
 export async function listPublic(f: { q?: string; type?: string; mode?: string; page: number; limit: number }) {

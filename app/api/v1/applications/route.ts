@@ -1,55 +1,59 @@
-import mongoose from "mongoose";
-import { authorized, body, fail, json, parseStudent, str, unauthorized, upsertStudent, validExternalId } from "@/lib/api";
-import { Application, CompanyModel, OpportunityModel, StudentModel, connectDB, isDuplicateKey, nextId } from "@/lib/db";
-import { getPublic } from "@/lib/opportunities";
+import { authorized, body, fail, json, parseStudent, positiveId, str, unauthorized, validExternalId } from "@/lib/api";
+import { listApplications, receipt } from "@/lib/applications";
+import { Application, CompanyModel, OpportunityModel, StudentModel, campusTransaction, nextId } from "@/lib/db";
 import { isActive } from "@/lib/plans";
+import { createSharedStudent, lockSharedStudent } from "@/lib/students";
 
 export async function POST(req: Request) {
   if (!authorized(req)) return unauthorized();
   const b = await body(req);
   if (!b) return fail("Invalid JSON body");
-  const opp = await getPublic(Number(b.opportunityId));
-  if (!opp) return fail("Opportunity not found or closed", 404);
-  const ext = str(b.studentId, 100);
-  if (!ext || !validExternalId(ext)) return fail("studentId is required", 422);
-  if (!b.student || typeof b.student !== "object" || Array.isArray(b.student)) return fail("student.name is required", 422);
-  const s = parseStudent(b.student as Record<string, unknown>);
-  if (typeof s === "string") return fail(`student.${s}`, 422);
-  const sid = await upsertStudent(ext, s);
-  const session = await mongoose.startSession();
-  let id: number | null;
-  try {
-    id = await session.withTransaction(async () => {
-      const company = await CompanyModel.findOneAndUpdate({ id: opp.companyId }, { $inc: { revision: 1 } }, { new: true, session }).lean();
-      const current = await OpportunityModel.findOne({ id: opp.id, company_id: opp.companyId, status: "open",
-        $or: [{ deadline: null }, { deadline: { $gte: new Date().toISOString().slice(0, 10) } }] }).session(session).lean();
-      if (!company || company.suspended || company.verification_status !== "approved" || !current || !isActive(company.plan, company.plan_renews_at ?? null)) return null;
-      const applicationId = await nextId("applications", session);
-      await Application.create([{ id: applicationId, opportunity_id: opp.id, student_id: sid, cover_note: str(b.coverNote, 2000) }], { session });
-      return applicationId;
-    });
-  } catch (error) {
-    if (isDuplicateKey(error) && await Application.exists({ opportunity_id: opp.id, student_id: sid }))
-      return fail("Student has already applied to this opportunity", 409);
-    throw error;
-  } finally { await session.endSession(); }
-  if (id === null) return fail("Opportunity not found or closed", 404);
-  return json({ data: { id, status: "applied" } }, 201);
+  const opportunityId = positiveId(b.opportunityId);
+  if (!opportunityId) return fail("Invalid opportunityId", 422);
+  const externalId = typeof b.studentId === "string" ? b.studentId.trim() : "";
+  if (!validExternalId(externalId)) return fail("A valid studentId is required", 422);
+  const studentInput = b.student && typeof b.student === "object" && !Array.isArray(b.student) ? b.student as Record<string, unknown> : null;
+  if (b.consent === false || studentInput?.consent === false) return fail("Student sharing consent is required", 403);
+  const coverNote = str(b.coverNote, 2000);
+
+  const result = await campusTransaction(async (session) => {
+    const student = await StudentModel.findOne({ external_id: externalId }).session(session).lean();
+    if (student?.withdrawn_at) return { error: "Student sharing has been withdrawn", status: 409 } as const;
+    if (student) {
+      const existing = await Application.findOne({ opportunity_id: opportunityId, student_id: student.id }).session(session).lean();
+      if (existing) return { data: receipt(existing), status: 200 } as const;
+    }
+
+    const now = new Date().toISOString();
+    const opportunity = await OpportunityModel.findOne({ id: opportunityId, status: "open",
+      $or: [{ deadline: null }, { deadline: { $gte: now.slice(0, 10) } }] }).session(session).lean();
+    if (opportunity?.company_id == null) return { error: "Opportunity not found or closed", status: 404 } as const;
+    const company = await CompanyModel.findOneAndUpdate({ id: opportunity.company_id, suspended: { $ne: true }, verification_status: "approved" },
+      { $inc: { revision: 1 } }, { returnDocument: "after", session }).lean();
+    if (!company || !isActive(company.plan, company.plan_renews_at ?? null)) {
+      return { error: "Opportunity not found or closed", status: 404 } as const;
+    }
+
+    let studentId: number;
+    if (student) {
+      const locked = await lockSharedStudent({ id: student.id }, session);
+      if (!locked) return { error: "Student sharing has been withdrawn", status: 409 } as const;
+      studentId = locked.id;
+    } else {
+      const profile = parseStudent(studentInput ?? {});
+      if (typeof profile === "string") return { error: `student.${profile}`, status: 422 } as const;
+      studentId = await createSharedStudent(externalId, profile, session);
+    }
+    const app = { id: await nextId("applications", session), opportunity_id: opportunityId, student_id: studentId,
+      cover_note: coverNote, status: "applied", created_at: now, updated_at: now };
+    await Application.create([app], { session });
+    return { data: receipt(app), status: 201 } as const;
+  });
+  return result.error ? fail(result.error, result.status) : json({ data: result.data }, result.status);
 }
 export async function GET(req: Request) {
   if (!authorized(req)) return unauthorized();
   const ext = new URL(req.url).searchParams.get("studentId");
-  if (!ext) return fail("studentId query parameter is required", 422);
-  await connectDB();
-  const student = await StudentModel.findOne({ external_id: ext }).lean();
-  if (!student) return json({ data: [] });
-  const apps = await Application.find({ student_id: student.id }).sort({ id: -1 }).lean();
-  const opportunities = await OpportunityModel.find({ id: { $in: apps.map((a) => a.opportunity_id) } }).lean();
-  const companies = await CompanyModel.find({ id: { $in: opportunities.map((o) => o.company_id) } }).lean();
-  const rows = apps.flatMap((a) => {
-    const o = opportunities.find((item) => item.id === a.opportunity_id);
-    const c = companies.find((item) => item.id === o?.company_id);
-    return o && c ? [{ id: a.id, status: a.status, createdAt: a.created_at, opportunityId: o.id, title: o.title, company: c.name }] : [];
-  });
-  return json({ data: rows });
+  if (!ext || !validExternalId(ext)) return fail("A valid studentId query parameter is required", 422);
+  return json({ data: await listApplications(ext) });
 }

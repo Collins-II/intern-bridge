@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireCompany } from "@/lib/auth";
 import { Application, OpportunityModel, Shortlist, StudentModel } from "@/lib/db";
-import { getStudent } from "@/lib/students";
+import { getStudent, sharedStudent } from "@/lib/students";
 import { viewsUsed } from "@/lib/access";
 import { Empty } from "@/components/ui";
 
@@ -13,7 +13,7 @@ export default async function Overview() {
   const filter = { opportunity_id: { $in: opportunities.map((o) => o.id) } };
   const [apps, short, students, used, applications] = await Promise.all([
     Application.countDocuments(filter), Shortlist.countDocuments({ company_id: c.id }),
-    StudentModel.countDocuments(), viewsUsed(c.id), Application.find(filter).sort({ id: -1 }).limit(6).lean(),
+    StudentModel.countDocuments(sharedStudent), viewsUsed(c.id), Application.find(filter).sort({ id: -1 }).limit(6).lean(),
   ]);
   const open = opportunities.filter((o) => o.status === "open").length;
   const recent = (await Promise.all(applications.map(async (a) => {

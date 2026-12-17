@@ -23,7 +23,7 @@ const nextConfig: NextConfig = {
         source: "/api/v1/:path*",
         headers: [
           { key: "Access-Control-Allow-Origin", value: campusOrigin },
-          { key: "Access-Control-Allow-Methods", value: "GET,POST,PUT,OPTIONS" },
+          { key: "Access-Control-Allow-Methods", value: "GET,POST,PUT,DELETE,OPTIONS" },
           { key: "Access-Control-Allow-Headers", value: "Authorization,Content-Type,X-API-Key" },
           { key: "Vary", value: "Origin" },
         ],

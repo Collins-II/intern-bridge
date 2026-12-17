@@ -1,9 +1,7 @@
-import { StudentModel, connectDB, isDuplicateKey, nextId } from "./db";
-
 export { authorized } from "./campus-auth";
 
-export const json = (data: unknown, status = 200) => Response.json(data, { status });
-export const fail = (message: string, status = 400) => Response.json({ error: message }, { status });
+export const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+export const fail = (message: string, status = 400) => json({ error: message }, status);
 export const unauthorized = () => fail("Invalid or missing API key", 401);
 
 export async function body(req: Request): Promise<Record<string, unknown> | null> {
@@ -45,22 +43,8 @@ export function parseStudent(b: Record<string, unknown>): StudentInput | string 
   };
 }
 
-export async function upsertStudent(externalId: string, s: StudentInput): Promise<number> {
-  await connectDB();
-  const fields = { name: s.name, email: s.email, university: s.university, major: s.major, gpa: s.gpa,
-    graduation_year: s.graduationYear, level: s.level, skills: s.skills, bio: s.bio, updated_at: new Date().toISOString() };
-  const existing = await StudentModel.findOneAndUpdate({ external_id: externalId }, { $set: fields }, { new: true }).lean();
-  if (existing) return existing.id;
-  const id = await nextId("students");
-  try {
-    await StudentModel.create({ id, external_id: externalId, ...fields });
-    return id;
-  } catch (error) {
-    if (!isDuplicateKey(error)) throw error;
-    const updated = await StudentModel.findOneAndUpdate({ external_id: externalId }, { $set: fields }, { new: true }).lean();
-    if (!updated) throw error;
-    return updated.id;
-  }
-}
-
 export const validExternalId = (id: string) => /^[\w.-]{1,100}$/.test(id);
+export const positiveId = (id: unknown): number | null => {
+  const n = typeof id === "string" && /^\d+$/.test(id) ? Number(id) : id;
+  return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : null;
+};

@@ -46,6 +46,51 @@ open opportunities are hidden until approval. Rejection or revocation moves
 open opportunities to draft; reapproval does not republish those drafts.
 Deploy the corresponding Admin Central changes together with this app.
 
+## InternAlumni / campus API reliability
+
+Use the existing server-side campus API key and a stable student `externalId`
+(called `studentId` on application routes). Successful responses wrap their
+payload in `data`.
+
+- `POST /api/v1/applications` accepts `{ opportunityId, studentId, student,
+  coverNote }`. The `student` profile (with at least `name`) is required only if
+  the student has not been synced. The first submission returns `201` with
+  `{ id, opportunityId, status, createdAt, updatedAt }`. Retry with the same
+  student/opportunity pair after a timeout: `200` returns the existing ID and
+  current status, even if the listing is now closed. A retry does not edit the
+  application or profile. A new application never changes an existing profile.
+- `GET /api/v1/applications?studentId=...` and
+  `GET /api/v1/applications/{id}?studentId=...` return current status, `createdAt`,
+  and `updatedAt` (the last status change, falling back to `createdAt` for older
+  records). There is no inferred history for older records. Withdrawal or
+  deletion of the listing can remove the application.
+- `PUT /api/v1/students/{externalId}` syncs a full profile. Omitted `consent`
+  preserves existing consent; for backward compatibility, a first sync or
+  application without a consent field is treated as shared. Only send legacy
+  writes if sharing was authorized upstream. To withdraw, send `DELETE` to
+  the same URL or `PUT` with `{ "consent": false }` (no profile required).
+  To order consent events and safely retry them, include the original
+  non-future UTC ISO timestamp `consentUpdatedAt` (query parameter on `DELETE`,
+  body field on `PUT`). Omit it only for a withdrawal taking effect now.
+  Stale consent events return `409`; withdrawal wins on equal timestamps.
+- Withdrawal deletes the shared profile fields, application/cover notes,
+  performance records, shortlist entries and profile-view records in one
+  transaction. It retains a minimal internal/external ID and consent timestamp
+  tombstone even if the profile was never synced, to block late writes.
+  Withdrawn students are hidden from recruiters; application and performance
+  writes cannot re-enable sharing. Clear outstanding student writes in the
+  originating app on withdrawal. To re-enable, sync a full profile with
+  `consent: true` and a `consentUpdatedAt` strictly newer than the withdrawal.
+- Opportunity list/detail responses include `stipend`, `lastActivityAt` (listing
+  creation/edit or recruiter status change), and `lastResponseAt` (latest
+  recruiter transition to a non-`applied` status; `null` if unknown). Student submissions do not reset
+  these signals. `POST /api/v1/opportunities/{id}/reports` records a public
+  listing concern with a random UUID v4 `reportId` and a `reason` of
+  `misleading`, `scam`, `inappropriate`, `outdated`, or `other`. Do not send
+  student IDs or notes. Retry with the same UUID and reason for `200` instead
+  of a duplicate `201`; changing the reason for the same UUID returns `409`.
+  Operators can review these records in the `opportunity_reports` collection.
+
 ## Migrate existing SQLite data
 
 Back up `.data/app.db` and its WAL files first, stop all app instances and
@@ -81,7 +126,9 @@ reviewer training and registry access, an appropriate privacy and retention
 policy, and a protected admin portal with MFA. Registry details and manual
 approval alone do not establish these controls.
 
-Run `npm run lint` and `npm run build` to validate changes.
+Run `npm run lint`, `npm run build`, and `node --test` to validate changes.
+Set `TEST_MONGODB_URI` to a test replica set for the campus API integration
+tests; they create and remove a uniquely named test database.
 
 Homepage photography: [Ninthgrid on Pexels — office meeting](https://www.pexels.com/photo/casual-office-meeting-in-lagos-nigeria-30688593/)
 and [team collaboration](https://www.pexels.com/photo/team-collaboration-in-modern-office-setting-30688909/).

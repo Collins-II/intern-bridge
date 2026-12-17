@@ -5,11 +5,15 @@ export const metadata = { title: "Campus app API" };
 
 const endpoints = [
   ["GET", "/api/v1/opportunities", "List open opportunities. Query: q, type, workMode, page, limit."],
-  ["GET", "/api/v1/opportunities/{id}", "Opportunity detail."],
-  ["PUT", "/api/v1/students/{externalId}", "Create/update a student profile (name, email, university, major, gpa 0-4, graduationYear, level, skills[], bio)."],
+  ["GET", "/api/v1/opportunities/{id}", "Includes stipend, lastActivityAt and lastResponseAt (null if no recruiter response is recorded)."],
+  ["POST", "/api/v1/opportunities/{id}/reports", "Report a public listing with { reportId, reason }. Reuse the same random UUID v4 when retrying."],
+  ["PUT", "/api/v1/students/{externalId}", "Sync a profile. Omitted consent preserves existing sharing state. Use { consent: false } to withdraw, or a full profile with consent: true and a newer consentUpdatedAt to resume."],
+  ["GET", "/api/v1/students/{externalId}", "Read a shared student's consent and rating summary."],
+  ["DELETE", "/api/v1/students/{externalId}", "Withdraw sharing and remove the profile and related student data. Optionally supply consentUpdatedAt as a query parameter."],
   ["POST", "/api/v1/students/{externalId}/performance", "Report performance: { kind, title, score 0-100, note } or { records: [...] }. Ratings update automatically."],
-  ["POST", "/api/v1/applications", "Apply: { opportunityId, studentId, student: {...}, coverNote }."],
-  ["GET", "/api/v1/applications?studentId=", "Application statuses for a student."],
+  ["POST", "/api/v1/applications", "Apply with { opportunityId, studentId, student, coverNote }. First submission returns 201; a retry returns 200 with the same receipt ID and current status."],
+  ["GET", "/api/v1/applications?studentId=", "Application statuses and update timestamps for a student."],
+  ["GET", "/api/v1/applications/{id}?studentId=", "Look up a receipt and its latest status for the supplied student."],
 ];
 
 export default function Docs() {

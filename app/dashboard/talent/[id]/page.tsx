@@ -15,6 +15,7 @@ export default async function StudentProfile({ params }: { params: Promise<{ id:
   if (!s) notFound();
 
   const granted = await consumeView(c.id, s.id, c.plan);
+  if (granted === null) notFound();
   const perf = granted && c.plan.performance ? await getPerformance(s.id) : [];
   const saved = !!(await Shortlist.exists({ company_id: c.id, student_id: s.id }));
   const used = granted ? await viewsUsed(c.id) : 0;
